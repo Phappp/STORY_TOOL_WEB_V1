@@ -521,6 +521,31 @@ def _queued_ids(root: Path) -> list[str]:
     return ids
 
 
+def mark_posted_queue_batch(root: Path) -> tuple[int, list[str]]:
+    """Đánh dấu posted cho TẤT CẢ bài queued một lần đọc/ghi — nhanh hơn vòng lặp update_story.
+    
+    Trả về (số bài đã cập nhật, list id đã cập nhật).
+    """
+    import json
+    updated = []
+    for sid in stories.list_story_ids(root):
+        try:
+            folder = stories.story_dir(root, sid)
+            file = folder / "story.json"
+            text = file.read_text(encoding="utf-8-sig")
+            story = json.loads(text)
+            if story.get("queued"):
+                story["status"] = "posted"
+                # Ghi atomic
+                tmp = file.with_name(file.name + ".tmp")
+                tmp.write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                os.replace(tmp, file)
+                updated.append(sid)
+        except (OSError, ValueError, stories.WorkspaceError):
+            pass
+    return len(updated), updated
+
+
 def b4_skip_reason(root: Path, sid: str, setup: dict | None = None) -> str:
     """⚡/▶ có ghép B4 cho bài này không: trả "" là giao việc, ngược lại là LÝ DO bỏ qua.
 
@@ -2371,14 +2396,12 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             stories.update_story(ctx.root, sid, status="posted")
             out.lines, out.touched = [f"{sid}: status = posted."], [sid]
         elif source == "mark_posted_queue":
-            # P41f: đánh dấu ĐÃ ĐĂNG cho TẤT CẢ bài trong hàng đợi cùng lúc
-            ids = _queued_ids(ctx.root)
-            if not ids:
+            # P41f: đánh dấu ĐÃ ĐĂNG cho TẤT CẢ bài trong hàng đợi — dùng batch đọc/ghi 1 lần
+            n, ids = mark_posted_queue_batch(ctx.root)
+            if n == 0:
                 out.lines = ["Không có bài nào trong hàng đợi."]
             else:
-                for qid in ids:
-                    stories.update_story(ctx.root, qid, status="posted")
-                out.lines = [f"Đã đánh dấu {len(ids)} bài trong hàng đợi = posted."]
+                out.lines = [f"Đã đánh dấu {n} bài trong hàng đợi = posted."]
                 out.touched = ids
         elif source == "link_save":
             url = clean_url(event.get("value"))
