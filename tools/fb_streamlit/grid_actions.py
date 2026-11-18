@@ -1012,6 +1012,29 @@ def export_csv(ctx: Ctx, raw) -> tuple[str, list[str]]:
     return buf.getvalue(), notes
 
 
+def export_zip(ctx: Ctx, raw) -> tuple[bytes, list[str]]:
+    """ZIP: nén THẺ folder story (image.png, video.mp4, refs/, caption.txt, seo.md, story.json...)
+    để copy nguyên vẹn sang máy khác. Trả bytes để frontend tải về bằng Blob.
+    """
+    import zipfile
+    ids, notes = export_ids(ctx, raw)
+    if not ids:
+        return b"", notes + ["Không có bài nào để nén."]
+    mem = io.BytesIO()
+    with zipfile.ZipFile(mem, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for sid in ids:
+            story_dir = stories.story_dir(ctx.root, sid)
+            if not story_dir.is_dir():
+                notes.append(f"{sid}: folder không tồn tại, bỏ qua.")
+                continue
+            for f in story_dir.rglob("*"):
+                if f.is_file():
+                    arc = f.relative_to(ctx.root)
+                    zf.write(f, arc.as_posix())
+    notes.append(f"Đã nén {len(ids)} folder story vào {export_name(ctx, 'zip')}.")
+    return mem.getvalue(), notes
+
+
 def export_name(ctx: Ctx, kind: str) -> str:
     """Tên file export kèm mốc thời gian + tên workspace — hai lần export không đè file cũ.
 
@@ -1027,7 +1050,9 @@ PREVIEW_IMGS = 3  # ảnh THẬT hiện mỗi bài — nhiều hơn là gửi c�
 DETAIL_CAP_CHARS = 4000  # caption ĐẦY ĐỦ của MỘT dòng khi bấm "chi tiết" — đủ dài cho bài scrape, vẫn có trần
 DETAIL_IMGS = 12  # ảnh hiện trong thẻ chi tiết (nhiều hơn ô gọn) — một dòng thôi nên gửi hết không nặng DOM
 PREVIEW_CAP_CHARS = 420  # chữ cắt ở đây chỉ để đọc tại chỗ; bản ghi vào folder vẫn nguyên văn
-EXPORT_KINDS = {"json": "JSON (import lại được)", "csv": "CSV 4 cột: id, caption, seo (Unicode đậm FB), link (news)"}
+EXPORT_KINDS = {"json": "JSON (import lại được)",
+              "csv": "CSV 4 cột: id, caption, seo (Unicode đậm FB), link (news)",
+              "zip": "ZIP folder story (ảnh, video, caption, SEO, metadata) — copy nguyên vẹn sang máy khác"}
 
 
 def preview_caption(caption) -> tuple[str, bool]:
@@ -1604,15 +1629,33 @@ def scan_refusals(ctx: Ctx) -> dict:
 
 
 def io_export(ctx: Ctx, kind, ids) -> dict:
-    """Export phần đang hiện -> {name, text} để lưới tải về bằng Blob (không ghi file nào ra ổ).
+    """Export phần đang hiện -> {name, text} hoặc {name, data_b64} để lưới tải về bằng Blob (không ghi file nào ra ổ).
 
     Trả `too_big` chứ không cắt bớt: một file export non bài im lặng là cái bẫy — anh mang file
     đó sang máy khác rồi mới biết thiếu nửa sau thì không còn cách nào kiểm tra lại.
+    ZIP dùng base64 vì đi qua delta Streamlit (giới hạn ~8 MB); CSV/JSON dùng text.
     """
+    import base64
     kind = str(kind or "").lower()
     if kind not in EXPORT_KINDS:
         return {"kind": "export", "error": f"Không biết dạng “{kind or '(trống)'}” — lưới chỉ export được "
                                            f"{', '.join(sorted(EXPORT_KINDS))}."}
+    if kind == "zip":
+        data, notes = export_zip(ctx, ids)
+        kept, _skipped = export_ids(ctx, ids)
+        out = {"kind": "export", "format": kind, "name": export_name(ctx, kind),
+               "count": len(kept), "asked": len(ids) if isinstance(ids, (list, tuple)) else 0,
+               "note": " · ".join(notes)}
+        size = len(data)
+        if size > EXPORT_MAX_BYTES:
+            out["too_big"] = size
+            out["line"] = (f"Phần đang hiện export ra {round(size / 1048576, 1)} MB, vượt trần "
+                           f"{round(EXPORT_MAX_BYTES / 1048576)} MB của một lần tải — thu hẹp bộ lọc rồi export lại.")
+            return out
+        out["data_b64"] = base64.b64encode(data).decode("ascii")
+        out["line"] = (f"Export {len(kept)} bài ra {out['name']}." if kept
+                       else "Không có bài nào để export — hàng đang hiện không có link hoặc nội dung.")
+        return out
     text, notes = (export_json if kind == "json" else export_csv)(ctx, ids)
     kept, _skipped = export_ids(ctx, ids)
     out = {"kind": "export", "format": kind, "name": export_name(ctx, kind),

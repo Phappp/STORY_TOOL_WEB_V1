@@ -2069,6 +2069,16 @@ check("P22b export CSV 4 cột (id, caption, seo, link): 2 bài + tiêu đề đ
       and str(csv_exp.get("text") or "").startswith("id,caption,seo,link")
       and len([x for x in str(csv_exp.get("text") or "").splitlines() if x.strip()]) == 3)
 captured.clear()
+at_im.session_state[fbgrid.KEY] = {"event_id": "evt-io-zip", "source": "export_request",
+                                   "format": "zip", "ids": made[:2]}
+at_im.run()
+zip_exp = captured.get("io_response") or {}
+check("P22b export ZIP folder story nguyên vẹn: trả base64, count đúng, tên .zip, giải nén được",
+      not at_im.exception and zip_exp.get("format") == "zip" and zip_exp.get("count") == 2
+      and str(zip_exp.get("name") or "").endswith(".zip")
+      and "data_b64" in zip_exp
+      and len(base64.b64decode(zip_exp["data_b64"])) > 0)
+captured.clear()
 at_im.session_state[fbgrid.KEY] = {"event_id": "evt-io-badkind", "source": "export_request",
                                    "format": "xlsx", "ids": made[:1]}
 at_im.run()

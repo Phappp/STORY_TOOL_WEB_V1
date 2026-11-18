@@ -3132,6 +3132,9 @@ const IO_EXPORTS = [
   ["csv", "📤 CSV — id, caption, seo, link (news)",
     "Bốn cột: id bài, caption (B1), SEO (Unicode đậm FB), link bài đã đăng (news)",
     "SEO: heading→IN HOA+vạch, **đậm**→Unicode bold (Latin/số). Link: cột link trong story.json. Mở bằng Excel/Sheets."],
+  ["zip", "📤 ZIP — folder story nguyên vẹn",
+    "Nén THẺ folder story (image.png, video.mp4, refs/, caption.txt, seo.md, story.json...) để copy nguyên vẹn sang máy khác",
+    "Kích thước tùy theo media. Vượt 8 MB thì không tải được qua Streamlit — thu hẹp bộ lọc hoặc chọn ít bài hơn."],
 ];
 
 function ioExportCard() {
@@ -3568,6 +3571,21 @@ function ioNode() {
 
 function downloadIo(r) {
   const csv = String(r.format || "") === "csv";
+  const isZip = String(r.format || "") === "zip";
+  if (isZip) {
+    // ZIP là base64 -> decode rồi tạo blob application/zip
+    const bin = Uint8Array.from(atob(r.data_b64 || ""), c => c.charCodeAt(0));
+    const blob = new Blob([bin], { type: "application/zip" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = String(r.name || "fbtool-export.zip");
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return;
+  }
   // BOM cho CSV: Excel mở UTF-8 mà không có BOM thì dấu tiếng Việt thành chữ lạ
   const blob = new Blob([(csv ? "\ufeff" : "") + String(r.text || "")],
     { type: (csv ? "text/csv" : "application/json") + ";charset=utf-8" });
