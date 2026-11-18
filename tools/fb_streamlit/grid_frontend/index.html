@@ -2105,10 +2105,17 @@ function mergeBox(row) {
   const hasB2 = !!row.image;
   const audOk = row.b4setup === undefined ? ready : !!row.b4setup;  // server cũ chưa có b4setup -> như trước
   const flow = flowNote(row, "b4");
-  const b = button("🎬 Ghép ảnh + tiếng · " + label,
-    ready ? ("Làm `video.mp4` từ `image.png` của " + row.id + " + “" + label
+  // P46a: nút ghép CHÍNH tự chọn ảnh nguồn — có `image.png` (B2) thì ghép từ B2, thiếu ảnh B2 mà có
+  // ảnh tham chiếu B0 thì ghép từ ảnh B0 ĐẦU TIÊN (đúng ảnh tab B0 đang hiện). Server nhận
+  // `image_from: "auto"` rồi tự quyết, nên JS không bao giờ gửi đường dẫn nào.
+  const autoSrc = hasB2 ? ("ảnh B2 `image.png` của " + row.id)
+    : (hasB0 ? ("ảnh B0 `refs/" + refName + "` của " + row.id) : ("ảnh của " + row.id));
+  const autoB0 = !hasB2 && hasB0;
+  const b = button("🎬 Ghép ảnh + tiếng · " + label + (autoB0 ? " · ảnh B0" : ""),
+    ready ? ("Làm `video.mp4` từ " + autoSrc + " + “" + label
       + "” (file do id bài quyết định, tiếng dài hơn thì cắt bớt, ảnh giữ nguyên khổ)"
-      + (over ? " — bài này ĐANG có video bạn tải tay nên phải bấm HAI lần" : "")
+      + (autoB0 ? " — bài này KHÔNG có ảnh B2 nên lấy ảnh tham chiếu B0 đầu tiên" : "")
+      + (over ? " — bài này ĐANG có video phải bấm HAI lần mới ghi đè" : "")
       + " · chỉ ghép bài này NGAY, khỏi chờ hàng đợi")
       : "Không ghép được: " + label + " — xem Cấu hình ▸ Âm thanh",
     bb => {
@@ -2121,7 +2128,7 @@ function mergeBox(row) {
         return;
       }
       bb.disabled = true;  // nút trong modal không bị markSent khóa -> tự khóa tới khi vẽ lại
-      send({ source: "b4_merge", id: row.id, force: over });
+      send({ source: "b4_merge", id: row.id, force: over, image_from: "auto" });
     }, "act");
   if (!ready) b.disabled = true;
   if (flow) {
@@ -2233,8 +2240,9 @@ function videoCard(row) {
       + "để tool dựng video từ ảnh B2 của chính bài này. Nút GHÉP chạy ngay tại chỗ; còn ⚡ (một bài) "
       + "và ▶ Chạy hàng đợi (cả loạt) thì ghép B4 cho mọi bài ghép được, ngay sau B3 của bài đó.",
       "Nút GHÉP lấy: ảnh `image.png` của bài + MỘT file tiếng trong bộ sưu tập của workspace "
-      + "(Cấu hình ▸ Âm thanh) + số giây đã nhập. Nhãn ngay trên nút nói đủ ba thứ đó; tiếng dài hơn "
-      + "số giây thì bị CẮT, video dựng theo đúng KHỔ ảnh nguồn, không cắt ảnh.",
+      + "(Cấu hình ▸ Âm thanh) + số giây đã nhập. P46a: bài KHÔNG có ảnh B2 mà có ảnh tham chiếu B0 thì "
+      + "nút này tự lấy ảnh B0 đầu tiên (nhãn ghi thêm “· ảnh B0”), khỏi phải mở ô chọn. Nhãn ngay trên nút "
+      + "nói đủ ba thứ đó; tiếng dài hơn số giây thì bị CẮT, video dựng theo đúng KHỔ ảnh nguồn, không cắt ảnh.",
       "Bài nào cũng lấy file tiếng theo id của nó, không xoay vòng: chạy lại cùng một bài ra cùng một tiếng. "
       + "Bộ sưu tập THÊM hay BỚT file thì bài có thể đổi sang file khác.",
       "Muốn bài này dùng file tiếng KHÁC hoặc số giây khác: bấm “🎧 Chọn file + giây” rồi chọn trong ô mở ra "

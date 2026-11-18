@@ -7243,6 +7243,170 @@ finally:
     shutil.rmtree(_p45b_box, ignore_errors=True)
 # --- hết P45b ---
 
+# --- P46a: nút ghép CHÍNH của B4 tự chọn ảnh nguồn (B2 trước, thiếu thì B0) ---
+# Vì sao: P45a chỉ cho ghép từ B0 qua ô "🎧 Chọn file + giây", còn nút ghép chính vẫn tắt với lý do
+# "bài này chưa có ảnh B2" — bài chỉ có ảnh tham chiếu B0 thì phải mở ô, chọn, rồi bấm thêm một nút.
+# P46a: nút chính gửi `image_from: "auto"`, server tự lấy B2 nếu có, không thì ảnh B0 đầu tiên.
+_p46_box = Path(tempfile.mkdtemp(prefix="fbsmoke_p46_"))
+_p46_dd, _p46_rec = paths.data_dir, stories._recents_path
+_p46_setup_real, _p46_merge_real = ga.audio_setup, audio.merge
+paths.data_dir = lambda: _p46_box / "DATA"
+stories._recents_path = lambda: _p46_box / "workspaces.json"
+_p46_root = stories.set_current(stories.validate_root(_p46_box / "ws_p46"))
+_p46_ctx = ga.Ctx(root=_p46_root, providers={}, presets={}, defaults={})
+_p46_clip = _p46_box / "mot.mp3"
+_p46_clip.write_bytes(b"ID3fake")
+_p46_used = []
+
+
+def _p46_setup(root):
+    return {"ffmpeg": {"ffmpeg": "ffmpeg.exe", "ffprobe": "", "source": "PATH", "stored": "",
+                       "found": True},
+            "collection": "Nhac P46", "seconds": 30, "files": [_p46_clip], "missing": False}
+
+
+def _p46_merge(image, clip, out, secs):
+    _p46_used.append(Path(image).name)
+    Path(out).write_bytes(b"V-" + Path(image).name.encode())
+    return 0.1
+
+
+ga.audio_setup = _p46_setup
+audio.merge = _p46_merge
+try:
+    _p46_s1 = stories.create_story(_p46_root, topic="co ca hai")["folder"]
+    (_p46_s1 / "image.png").write_bytes(b"png B2")
+    (_p46_s1 / "refs").mkdir()
+    (_p46_s1 / "refs" / "ref_1.png").write_bytes(b"ref 1")
+    _p46_lines = ga.merge_b4(_p46_ctx, _p46_s1.name, image_from="auto")
+    _p46_b4 = dict(stories.load_story(_p46_root, _p46_s1.name).get("b4") or {})
+    check("P46a 'auto' khi bài có ĐỦ hai loại ảnh: vẫn ghép từ `image.png` của B2 như trước — thêm B0 "
+          "không được đổi ngầm nguồn ảnh của những bài đang chạy tốt",
+          _p46_used == ["image.png"] and _p46_b4.get("method") == audio.MERGE_METHOD
+          and "image.png" in _p46_lines[0])
+
+    _p46_used.clear()
+    _p46_s2 = stories.create_story(_p46_root, topic="chi co B0")["folder"]
+    (_p46_s2 / "refs").mkdir()
+    (_p46_s2 / "refs" / "ref_1.png").write_bytes(b"ref 1")
+    (_p46_s2 / "refs" / "ref_2.png").write_bytes(b"ref 2")
+    _p46_lines = ga.merge_b4(_p46_ctx, _p46_s2.name, image_from="auto")
+    _p46_b4 = dict(stories.load_story(_p46_root, _p46_s2.name).get("b4") or {})
+    check("P46a 'auto' khi bài THIẾU ảnh B2 (chỉ có ảnh B0): ghép từ `refs/ref_1.png` và video mang method "
+          "B0 — đây là điều anh cần: bài không có ảnh B2 vẫn ra video ngay bằng một cú bấm",
+          _p46_used == ["ref_1.png"] and _p46_b4.get("method") == ga.B0_MERGE_METHOD
+          and _p46_b4.get("audio_from") == "ref_1.png" and "ref_1.png" in _p46_lines[0])
+    check("P46a video ghép tự động từ B0 vẫn mang LÁ CHẮN cũ: hàng loạt ⚡/▶ KHÔNG đè nó (nói đúng nguồn ảnh)",
+          ga.b4_skip_reason(_p46_root, _p46_s2.name)
+          == "video ghép từ ảnh B0 `video.mp4` — hàng loạt không đè")
+
+    _p46_used.clear()
+    _p46_s3 = stories.create_story(_p46_root, topic="khong anh nao")["folder"]
+    _p46_err = ga.merge_b4(_p46_ctx, _p46_s3.name, image_from="auto")[0]
+    check("P46a 'auto' khi KHÔNG có ảnh nào: từ chối, và lời báo gọi tên CẢ HAI chỗ cần bổ sung (ảnh B2 "
+          "hoặc ảnh tham chiếu B0) thay vì chỉ nhắc `image.png`",
+          "chưa có ảnh B2" in _p46_err and "refs/ref_*" in _p46_err
+          and _p46_used == [] and not (_p46_s3 / "video.mp4").exists())
+
+    _p46_s4 = stories.create_story(_p46_root, topic="auto khong duoc tu y")["folder"]
+    (_p46_s4 / "refs").mkdir()
+    (_p46_s4 / "refs" / "ref_1.png").write_bytes(b"ref 1")
+    _p46_used.clear()
+    _p46_strict = ga.merge_b4(_p46_ctx, _p46_s4.name)[0]
+    check("P46a đường HÀNG LOẠT (không có `image_from`) giữ nguyên luật cũ: bài chỉ có ảnh B0 thì B4 bị từ "
+          "chối với lý do 'chưa có ảnh B2' — tự đổi nguồn ảnh sau lưng anh là việc phải xin phép trước",
+          "chưa ghép được" in _p46_strict and "chưa có ảnh B2" in _p46_strict
+          and _p46_used == [] and not (_p46_s4 / "video.mp4").exists())
+
+    _p46_lbl = _p46_setup(_p46_root)
+    _p46_lbl_ok = ga.audio_label(_p46_lbl, "story_001", False, has_b0=True)
+    check("P46a nhãn nút 🎬: thiếu ảnh B2 mà có B0 thì nút BẬT (ready True) và nhãn vẫn chỉ là tên file "
+          "tiếng + giây (nguồn ảnh do dòng tiêu đề của nút nói); không có ảnh nào thì vẫn là 'bài này chưa "
+          "có ảnh B2' + ready False",
+          _p46_lbl_ok == ("mot.mp3 · 30 s", True)
+          and ga.audio_label(_p46_lbl, "story_001", False) == ("bài này chưa có ảnh B2", False))
+
+    _p46_grid_src = (Path(__file__).resolve().parent / "grid.py").read_text(encoding="utf-8")
+    _p46_ga_src = (Path(__file__).resolve().parent / "grid_actions.py").read_text(encoding="utf-8")
+    check("P46a grid truyền `has_b0` vào nhãn (đọc `b0refs` MỘT lần, không đọc lại trên mỗi hàng), và "
+          "`auto` được xử lý trong CHÍNH merge_b4 chứ không rải ra ngoài",
+          'ga.audio_label(aud, sid, bool(summary["image"]), has_b0=bool(b0refs))' in _p46_grid_src
+          and 'if want == "auto":' in _p46_ga_src
+          and 'elif stories.refs_of(ctx.root, sid):' in _p46_ga_src
+          and 'không có ảnh nào để ghép' in _p46_ga_src)
+
+    _p46_fe = (Path(__file__).resolve().parent / "grid_frontend" / "index.html").read_text(encoding="utf-8")
+    _p46_node = shutil.which("node")
+    if _p46_node:
+        _p46_js_fn = re.search(r"(function mergeBox\(row\).*?)\nfunction videoCard", _p46_fe, re.S).group(1)
+        _p46_js_flow = re.search(r"(function flowNote\(row, step\).*?\n\})", _p46_fe, re.S).group(1)
+        _p46_nodejs = """
+const SENT = [];
+function send(e) { SENT.push(e); }
+function el(tag, cls, text) {
+  return {tag: tag, cls: cls, text: text, kids: [], appendChild: function (k) { this.kids.push(k); }};
+}
+function button(label, title, fn, cls) {
+  const b = {label: label, title: title, cls: cls, dataset: {}, disabled: false, textContent: label,
+             click: function () { fn(b); }};
+  return b;
+}
+const MODEL = {audio: {files: ["mot.mp3"], seconds: 60}};
+%s
+%s
+const out = [];
+let b = mergeBox({id: "story_007", image: "/media/x.png", b4audio: "mot.mp3 · 45 s", b4ready: true,
+                  b4over: false, b4meta: "", b0ref: "ref_1.png", b0refs: 2}).kids[0];
+out.push(["P46a có ảnh B2: nhãn KHÔNG nhét 'ảnh B0', tiêu đề vẫn nói image.png",
+          b.label.indexOf("ảnh B0") < 0 && b.title.indexOf("image.png") > 0 && b.disabled === false]);
+b.click();
+out.push(["P46a nút chính gửi image_from 'auto' (server tự quyết nguồn) + force theo b4over",
+          SENT.length === 1 && SENT[0].image_from === "auto" && SENT[0].force === false
+          && SENT[0].source === "b4_merge"]);
+SENT.length = 0;
+b = mergeBox({id: "story_008", image: "", b4audio: "mot.mp3 · 45 s", b4ready: true,
+              b4over: false, b4meta: "", b0ref: "ref_1.png", b0refs: 3}).kids[0];
+out.push(["P46a thiếu ảnh B2 mà có ảnh B0: nút BẬT, nhãn thêm '· ảnh B0', tiêu đề gọi đúng tên file refs",
+          b.disabled === false && b.label.indexOf("· ảnh B0") > 0
+          && b.title.indexOf("refs/ref_1.png") > 0]);
+b.click();
+out.push(["P46a bấm là đi ngay, không phải mở ô chọn, và event không mang đường dẫn nào",
+          SENT.length === 1 && SENT[0].image_from === "auto"
+          && !("path" in SENT[0]) && !("file" in SENT[0])]);
+SENT.length = 0;
+b = mergeBox({id: "story_009", image: "", b4audio: "mot.mp3 · 45 s", b4ready: true,
+              b4over: true, b4meta: "video.mp4 · 2 MB", b0ref: "ref_1.png", b0refs: 1}).kids[0];
+b.click();
+out.push(["P46a luật HAI CÚ BẤM không bị nới: bài đã có video ghép từ B0 vẫn arm ở cú đầu, chưa gửi gì",
+          SENT.length === 0 && b.dataset.arm === "1" && b.textContent.indexOf("ghi đè") >= 0]);
+console.log(JSON.stringify(out));
+""" % (_p46_js_fn, _p46_js_flow)
+        _p46_tmp_js = Path(tempfile.mkdtemp(prefix="fbjs46a_")) / "mergebox.js"
+        _p46_tmp_js.write_text(_p46_nodejs, encoding="utf-8")
+        _p46_proc = subprocess.run([_p46_node, str(_p46_tmp_js)], capture_output=True,
+                                   text=True, encoding="utf-8")
+        _p46_jsrows = []
+        if _p46_proc.returncode == 0:
+            try:
+                _p46_jsrows = json.loads(_p46_proc.stdout.strip().splitlines()[-1])
+            except (ValueError, IndexError):
+                _p46_jsrows = []
+        for _p46_name, _p46_ok in _p46_jsrows:
+            check(_p46_name, bool(_p46_ok))
+        if not _p46_jsrows:
+            check("P46a chạy THẬT mergeBox bằng node (không chỉ đọc chữ trong file)", False)
+        shutil.rmtree(_p46_tmp_js.parent, ignore_errors=True)
+    else:
+        check("P46a phía JS: nút chính gửi `image_from: \"auto\"` và nhãn nói '· ảnh B0' khi thiếu ảnh B2",
+              'image_from: "auto"' in _p46_fe and '· ảnh B0' in _p46_fe)
+finally:
+    paths.data_dir = _p46_dd
+    stories._recents_path = _p46_rec
+    ga.audio_setup = _p46_setup_real
+    audio.merge = _p46_merge_real
+    shutil.rmtree(_p46_box, ignore_errors=True)
+# --- hết P46a ---
+
 
 # --- P26c: modal B4 chọn RIÊNG file tiếng + giây cho TỪNG bài (nút "🎧 Chọn file + giây") ---
 _p26c_box = Path(tempfile.mkdtemp(prefix="fbsmoke_p26c_"))

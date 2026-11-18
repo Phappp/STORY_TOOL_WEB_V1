@@ -472,8 +472,9 @@ def rows_for(ctx: ga.Ctx) -> list[dict]:
             detail["b0"] = "story.json hỏng, đọc không được — coi như bài chưa chạy gì; lần lưu tới sẽ dời file cũ sang story.bad-…"
         pre = ga.preset_for(ctx, story)  # sqlite3.Row hoặc None — hàng lưới chỉ cần tên để JS keyed cache prompt
         # P25b: nhãn nút 🎬 Ghép — TÍNH MỘT LẦN cho cả chữ lẫn cờ, hai thứ lệch nhau là nút hứa một
-        # việc mà bấm vào sẽ bị từ chối
-        aud_label, aud_ready = ga.audio_label(aud, sid, bool(summary["image"]))
+        # việc mà bấm vào sẽ bị từ chối. P46a: bài thiếu ảnh B2 mà có ảnh B0 vẫn ghép được (nút chính
+        # gửi `image_from: "auto"` -> server lấy ảnh B0), nên nhãn phải BẬT chứ không nói "chưa có ảnh B2".
+        aud_label, aud_ready = ga.audio_label(aud, sid, bool(summary["image"]), has_b0=bool(b0refs))
         aud_ok = ga.audio_ok(aud)  # P45a: âm thanh sẵn sàng — ô ghép B0 dùng được cả khi thiếu ảnh B2
         # P25b: "có gì để ghi đè" = folder THẬT SỰ còn file video VÀ nó do anh tải tay.
         # `video_meta` rỗng đúng khi file không còn nên dùng nó làm cờ — đừng bắt JS thuộc lại chữ

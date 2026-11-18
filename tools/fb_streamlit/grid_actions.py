@@ -328,8 +328,12 @@ def audio_ok(setup: dict) -> bool:
                 and not setup["missing"] and setup["files"])
 
 
-def audio_label(setup: dict, sid: str, has_image: bool) -> tuple[str, bool]:
-    """Chữ trên nút 🎬 + nó CÓ chạy được không — nhãn phải đọc đúng trạng thái thật, không hứa suông."""
+def audio_label(setup: dict, sid: str, has_image: bool, has_b0: bool = False) -> tuple[str, bool]:
+    """Chữ trên nút 🎬 + nó CÓ chạy được không — nhãn phải đọc đúng trạng thái thật, không hứa suông.
+
+    P46a: `has_b0` = bài có ảnh tham chiếu B0. Thiếu ảnh B2 mà có ảnh B0 thì nút ghép chính VẪN
+    chạy được (server tự lấy ảnh B0), nên nhãn không được nói "chưa có ảnh B2" nữa.
+    """
     if not setup["ffmpeg"]["found"]:
         return "thiếu ffmpeg", False
     if not setup["collection"]:
@@ -339,7 +343,10 @@ def audio_label(setup: dict, sid: str, has_image: bool) -> tuple[str, bool]:
     if not setup["files"]:
         return f"bộ “{setup['collection']}” chưa có file tiếng", False
     if not has_image:
-        return "bài này chưa có ảnh B2", False
+        if not has_b0:
+            return "bài này chưa có ảnh B2", False
+        # Đủ điều kiện ghép, chỉ là ảnh nguồn sẽ là B0 — nguồn ảnh do nút nói ở dòng tiêu đề của nó.
+        return f"{audio.pick(setup['collection'], sid, setup['files']).name} · {setup['seconds']} s", True
     return f"{audio.pick(setup['collection'], sid, setup['files']).name} · {setup['seconds']} s", True
 
 
@@ -355,6 +362,10 @@ def merge_b4(ctx: Ctx, sid: str, force: bool = False, audio_name: str = "", seco
     P45a: `image_from == "b0"` thì ảnh nguồn là ẢNH THAM CHIẾU ĐẦU TIÊN trong `refs/` (đúng ảnh tab
     B0 đang hiện), không phải `image.png` của B2. Video làm ra mang `B0_MERGE_METHOD` để ⚡/▶ coi nó
     như video anh tự chọn nguồn — hàng loạt không đè, riêng lẻ phải bấm xác nhận.
+
+    P46a: `image_from == "auto"` = nút ghép CHÍNH tự chọn: có `image.png` thì ghép từ B2 như cũ, thiếu
+    ảnh B2 mà có ảnh tham chiếu B0 thì ghép từ B0. Chỉ nút riêng lẻ gửi "auto" — đường hàng loạt
+    (⚡/▶) vẫn để trống như trước nên KHÔNG tự đổi nguồn ảnh sau lưng anh.
     """
     setup = audio_setup(ctx.root)
     info = setup["ffmpeg"]
@@ -390,7 +401,18 @@ def merge_b4(ctx: Ctx, sid: str, force: bool = False, audio_name: str = "", seco
     elif not secs:
         secs = int(setup["seconds"])
     secs = min(AUDIO_SECONDS_MAX, max(AUDIO_SECONDS_MIN, secs))
-    from_b0 = str(image_from or "") == "b0"
+    want = str(image_from or "")
+    src = want
+    if want == "auto":
+        # P46a: thứ tự ưu tiên của nút ghép chính — ảnh B2 trước (như mọi khi), không có thì B0.
+        if stories.image_of(ctx.root, sid) is not None:
+            src = "b2"
+        elif stories.refs_of(ctx.root, sid):
+            src = "b0"
+        else:
+            return [f"{sid}: chưa ghép được — bài này chưa có ảnh B2 (`image.png`) lẫn ảnh tham chiếu B0 "
+                    "(`refs/ref_*`), nên không có ảnh nào để ghép."]
+    from_b0 = src == "b0"
     if from_b0:
         # P45a: ẢNH ĐẦU TIÊN trong refs/ — đúng ảnh tab B0 đang hiện, và là ảnh sẽ vào video.
         refs = stories.refs_of(ctx.root, sid)
@@ -2328,6 +2350,8 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             except (TypeError, ValueError):
                 secs = 0
             # P45a: `image_from == "b0"` = ghép từ ảnh tham chiếu B0 đầu tiên thay vì ảnh B2.
+            # P46a: `image_from == "auto"` = nút ghép chính tự chọn (B2 nếu có, không thì B0) — giá trị
+            # này chỉ đến từ nút riêng lẻ, không có ngả nào khác nhét nguồn ảnh vào.
             out.lines, out.touched = merge_b4(ctx, sid, force=bool(event.get("force")),
                                               audio_name=str(event.get("audio") or ""),
                                               seconds=secs,
