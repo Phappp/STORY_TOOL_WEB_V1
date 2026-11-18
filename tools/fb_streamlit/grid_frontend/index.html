@@ -3924,9 +3924,11 @@ const NEWS_DRAFT = {};    // sid -> link anh đang gõ tay (repaint 2s không x�
 let NEWS_CONFIRM_NEW = false;  // hộp xác nhận "Cho đăng mới" cho bài needs_review
 let NEWS_CONFIRM_IDS = [];     // đúng những bài sẽ đăng mới nếu anh xác nhận
 let NEWS_HEADED = false;       // P44c: tùy chọn hiện trình duyệt khi đăng
+let NEWS_SELECTED_IDS = new Set();  // P49: sid của bài được chọn checkbox để đăng lại hàng loạt
 function headedChecked() { return NEWS_HEADED; }
 function closeNews() {
   NEWS_OPEN = false; NEWS_TARGET_IDS = []; NEWS_CONFIRM_NEW = false; NEWS_CONFIRM_IDS = []; NEWS_NOTICE = "";
+  NEWS_SELECTED_IDS.clear();
   paintNews();
 }
 
@@ -4221,6 +4223,19 @@ function newsModalNode() {
       function() { NEWS_CONFIRM_NEW = true; NEWS_CONFIRM_IDS = counts.reviewIds.slice(); paintNews(); }, "act");
     left.appendChild(nb);
   }
+  // P49: Đăng lại hàng loạt cho các bài ĐÃ CÓ LINK (republish) — chọn bằng checkbox ở cột phải
+  if (!newsBusy() && counts.doneIds.length) {
+    const repubBtn = button("↻ Đăng lại " + counts.doneIds.length + " bài",
+      "Tạo bài MỚI trên website cho TẤT CẢ bài đã có link (đã chọn hoặc toàn bộ) — link cũ lưu vào history",
+      function() {
+        const ids = NEWS_SELECTED_IDS.length ? NEWS_SELECTED_IDS.slice() : counts.doneIds.slice();
+        if (!ids.length) { NEWS_NOTICE = "Chưa chọn bài nào để đăng lại."; paintNews(); return; }
+        send({ source: "webpub_republish", site: siteSel.value, ids, headed: headedChecked() });
+        NEWS_SELECTED_IDS.clear();
+      }, "act");
+    repubBtn.id = "news_republish_bulk";
+    left.appendChild(repubBtn);
+  }
   if (NEWS_CONFIRM_NEW && NEWS_CONFIRM_IDS.length) {
     const confirm = el("div", "nconfirm");
     confirm.appendChild(el("span", null,
@@ -4287,6 +4302,22 @@ function newsModalNode() {
     const box = el("div", "newsitem nitem " + (s.cls === "fail" ? "fail" : s.cls) + (s.cls === "saving" || s.cls === "processing" ? " running" : ""));
     box.dataset.sid = sid;
     const line1 = el("div", "nrow1 newsline1");
+
+    // P49: checkbox chọn để đăng lại hàng loạt (chỉ bài đã có link - republish)
+    if (s.republish) {
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.className = "npubchk";
+      chk.checked = NEWS_SELECTED_IDS.has(sid);
+      chk.onchange = function() {
+        if (chk.checked) NEWS_SELECTED_IDS.add(sid);
+        else NEWS_SELECTED_IDS.delete(sid);
+        const btn = document.getElementById("news_republish_bulk");
+        if (btn) btn.textContent = "↻ Đăng lại " + NEWS_SELECTED_IDS.size + " bài";
+      };
+      line1.appendChild(chk);
+    }
+
     line1.appendChild(el("span", "nid", sid + (topic ? " · " + topic.slice(0, 44) : "")));
     line1.appendChild(el("span", "nstate " + s.cls, s.txt));
     const el2 = el("span", null, "");

@@ -2503,16 +2503,25 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
                 out.news = {"notice": line}
         elif source == "webpub_republish":
             # P32a/P41a: đăng lại bài ĐÃ CÓ LINK — cũng qua runner nền, tuần tự.
+            # Hỗ trợ nhiều id cùng lúc (ids) hoặc một id đơn (id).
             import news_runner as nr
             import web_publisher as wp
             site = str(event.get("site") or wp.DEFAULT_SITE)
             headed = bool(event.get("headed"))
-            pub_id = str(event.get("id") or sid)
-            if pub_id not in set(_queued_ids(ctx.root)):
-                out.lines = [f"{pub_id}: không còn trong hàng đợi — không đăng lại."]
+            raw = [str(i) for i in (event.get("ids") or []) if str(i)]
+            # Tương thích ngược: nếu chỉ có id đơn thì dùng id đó
+            if not raw and event.get("id"):
+                raw = [str(event.get("id"))]
+            queued = set(_queued_ids(ctx.root))
+            ids = [i for i in raw if i in queued]
+            dropped = len(raw) - len(ids)
+            if not ids:
+                out.lines = ["Không có bài nào ĐANG TRONG HÀNG ĐỢI để đăng lại."]
             else:
-                line = nr.RUNNER.submit([pub_id], ctx.root, site, kind="republish", headed=headed)
+                line = nr.RUNNER.submit(ids, ctx.root, site, kind="republish", headed=headed)
                 out.lines = [line]
+                if dropped:
+                    out.lines.append(f"Bỏ {dropped} bài không còn trong hàng đợi.")
                 out.news = {"notice": line}
         elif source in ("webpub_retry", "webpub_reconcile", "webpub_new_post"):
             # P41c: ba việc sửa lỗi chỉ áp dụng cho bài ĐANG Ở TRONG HÀNG ĐỢI.
