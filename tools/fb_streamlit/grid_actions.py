@@ -33,7 +33,8 @@ MAX_QUEUE_BATCH = 200  # kéo-thả xếp/bỏ hàng đợi: một lượt chạ
 MAX_IMPORT = 200  # một lần import tạo tối đa bấy nhiêu bài — file dài thì chia nhiều lần, tránh tạo nhầm cả nghìn folder
 EXPORT_MAX = 500  # một lần export đọc tối đa bấy nhiêu folder — export là việc của người đã lọc, không phải quét cả ổ
 IMPORT_MAX_BYTES = 8 * 1024 * 1024  # trần file import: modal gửi file base64 qua event, không để message phình vô hạn
-EXPORT_MAX_BYTES = 8 * 1024 * 1024  # trần chiều ngược lại: nội dung export cũng đi qua một delta của Streamlit
+EXPORT_MAX_BYTES = 8 * 1024 * 1024  # trần chiều ngược lại: nội dung export (JSON/CSV) cũng đi qua một delta của Streamlit
+EXPORT_ZIP_MAX_BYTES = 500 * 1024 * 1024  # ZIP dùng đường tải trực tiếp (file + /media/), trần 500 MB
 STALE_SECONDS = 15 * 60
 B2_IMAGE_MAX = 100 * 1024 * 1024  # trần ảnh B2 mở được trong modal — tải qua URL /media/, không qua delta
 STALE = "stale"
@@ -1012,16 +1013,19 @@ def export_csv(ctx: Ctx, raw) -> tuple[str, list[str]]:
     return buf.getvalue(), notes
 
 
-def export_zip(ctx: Ctx, raw) -> tuple[bytes, list[str]]:
+def export_zip(ctx: Ctx, raw) -> tuple[str, list[str]]:
     """ZIP: nén THẺ folder story (image.png, video.mp4, refs/, caption.txt, seo.md, story.json...)
-    để copy nguyên vẹn sang máy khác. Trả bytes để frontend tải về bằng Blob.
+    để copy nguyên vẹn sang máy khác. Trả đường dẫn file (ghi ra DATA/exports/), không trả bytes.
     """
     import zipfile
+    import paths
     ids, notes = export_ids(ctx, raw)
     if not ids:
-        return b"", notes + ["Không có bài nào để nén."]
-    mem = io.BytesIO()
-    with zipfile.ZipFile(mem, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        return "", notes + ["Không có bài nào để nén."]
+    export_dir = paths.data_dir() / "exports"
+    export_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = export_dir / export_name(ctx, "zip")
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for sid in ids:
             story_dir = stories.story_dir(ctx.root, sid)
             if not story_dir.is_dir():
@@ -1031,8 +1035,8 @@ def export_zip(ctx: Ctx, raw) -> tuple[bytes, list[str]]:
                 if f.is_file():
                     arc = f.relative_to(ctx.root)
                     zf.write(f, arc.as_posix())
-    notes.append(f"Đã nén {len(ids)} folder story vào {export_name(ctx, 'zip')}.")
-    return mem.getvalue(), notes
+    notes.append(f"Đã nén {len(ids)} folder story vào {zip_path.name}.")
+    return str(zip_path), notes
 
 
 def export_name(ctx: Ctx, kind: str) -> str:
@@ -1635,26 +1639,29 @@ def io_export(ctx: Ctx, kind, ids) -> dict:
     đó sang máy khác rồi mới biết thiếu nửa sau thì không còn cách nào kiểm tra lại.
     ZIP dùng base64 vì đi qua delta Streamlit (giới hạn ~8 MB); CSV/JSON dùng text.
     """
-    import base64
     kind = str(kind or "").lower()
     if kind not in EXPORT_KINDS:
         return {"kind": "export", "error": f"Không biết dạng “{kind or '(trống)'}” — lưới chỉ export được "
                                            f"{', '.join(sorted(EXPORT_KINDS))}."}
     if kind == "zip":
-        data, notes = export_zip(ctx, ids)
+        zip_path, notes = export_zip(ctx, ids)
         kept, _skipped = export_ids(ctx, ids)
-        out = {"kind": "export", "format": kind, "name": export_name(ctx, kind),
+        out = {"kind": "export", "format": kind, "name": Path(zip_path).name if zip_path else export_name(ctx, kind),
                "count": len(kept), "asked": len(ids) if isinstance(ids, (list, tuple)) else 0,
                "note": " · ".join(notes)}
-        size = len(data)
-        if size > EXPORT_MAX_BYTES:
-            out["too_big"] = size
-            out["line"] = (f"Phần đang hiện export ra {round(size / 1048576, 1)} MB, vượt trần "
-                           f"{round(EXPORT_MAX_BYTES / 1048576)} MB của một lần tải — thu hẹp bộ lọc rồi export lại.")
+        if not zip_path:
+            out["line"] = "Không có bài nào để export — hàng đang hiện không có link hoặc nội dung."
             return out
-        out["data_b64"] = base64.b64encode(data).decode("ascii")
-        out["line"] = (f"Export {len(kept)} bài ra {out['name']}." if kept
-                       else "Không có bài nào để export — hàng đang hiện không có link hoặc nội dung.")
+        size = Path(zip_path).stat().st_size
+        if size > EXPORT_ZIP_MAX_BYTES:
+            out["too_big"] = size
+            out["line"] = (f"File ZIP {round(size / 1048576, 1)} MB vượt trần "
+                           f"{round(EXPORT_ZIP_MAX_BYTES / 1048576)} MB — thu hẹp bộ lọc rồi export lại.")
+            return out
+        # Trả đường dẫn file; grid.py sẽ đăng ký với media_file_mgr và trả URL /media/
+        out["zip_path"] = zip_path
+        out["line"] = (f"Đang chuẩn bị tải {len(kept)} bài ({round(size / 1048576, 1)} MB)…" if kept
+                       else "Không có bài nào để export.")
         return out
     text, notes = (export_json if kind == "json" else export_csv)(ctx, ids)
     kept, _skipped = export_ids(ctx, ids)

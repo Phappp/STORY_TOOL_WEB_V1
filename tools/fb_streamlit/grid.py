@@ -885,7 +885,20 @@ def _io(ctx: ga.Ctx, event: dict) -> ga.Outcome:
             if scan_ids:
                 out.touched = list(out.touched or []) + scan_ids
         else:
-            out.io = ga.io_export(ctx, event.get("format"), event.get("ids") or [])
+            io_result = ga.io_export(ctx, event.get("format"), event.get("ids") or [])
+            # P48: ZIP export lớn (≤500 MB) — ghi file, đăng ký /media/, trả URL tải trực tiếp
+            if io_result.get("format") == "zip" and io_result.get("zip_path"):
+                zip_path = io_result.pop("zip_path")
+                try:
+                    from streamlit import runtime
+                    mgr = runtime.get_instance().media_file_mgr
+                    media_url = mgr.add(zip_path, "application/zip", f"fbgrid:export:{Path(zip_path).name}")
+                    io_result["download_url"] = media_url
+                    io_result["line"] = f"Sẵn sàng tải {io_result.get('count', 0)} bài ({io_result.get('name', '')})."
+                except Exception as exc:
+                    io_result["error"] = f"Không tạo được link tải: {exc}"
+                    io_result["line"] = io_result["error"]
+            out.io = io_result
     except (ValueError, stories.WorkspaceError, OSError) as exc:
         # Fragment chết vì lỗi là cả lưới mất vẽ, nên lý do phải đi về modal dưới dạng chữ.
         out.io = {"kind": "error", "source": src,

@@ -3158,8 +3158,9 @@ function ioExportCard() {
     help: ["Export lấy đúng phần ĐANG HIỆN trên lưới: bộ lọc “Lọc bài” + chữ trong ô tìm kiếm.",
       "JSON {url, text, media}: import lại chính file này ở máy khác là nguyên văn caption + link ảnh, B0 khỏi trích.",
       "CSV 4 cột: id, caption, seo (Unicode đậm FB), link (news). Có BOM nên Excel mở tiếng Việt đúng.",
-      "Bài không có link nguồn bị bỏ ở cả hai dạng — số bài bị bỏ ghi ngay ở ô Xem trước.",
-      "File chỉ nằm trong bộ nhớ trình duyệt cho tới khi bấm ⬇; đóng bảng là mất, server không giữ bản nháp."] });
+      "ZIP folder story nguyên vẹn (image.png, video.mp4, refs/, caption.txt, seo.md, story.json…): lưu file vào server, trả link /media/ tải trực tiếp — trần 500 MB, không qua bộ nhớ trình duyệt.",
+      "Bài không có link nguồn bị bỏ ở cả ba dạng — số bài bị bỏ ghi ngay ở ô Xem trước.",
+      "JSON/CSV chỉ nằm trong bộ nhớ trình duyệt cho tới khi bấm ⬇; ZIP lưu file thật trên server, đóng bảng vẫn tải được lại bằng link."] });
 }
 
 // Ô XEM TRƯỚC: chữ lưới vừa dựng, KHÔNG phải mô tả. Import thì liệt kê từng bài sẽ vào + lý do dòng
@@ -3370,18 +3371,29 @@ function ioPreviewCard() {
     if (Number(st.capped || 0) > 0) body.push(ioNote("· " + st.capped + " dòng cuối vượt trần "
       + Number(ioModel().max_rows || 200) + "/lần — chưa vào, thu nhỏ file lại.", "bad"));
   }
-  if (ex.format && (ex.text || ex.line)) {
+  if (ex.format && (ex.text || ex.line || ex.download_url)) {
     const spec = ioPreviewSpec(ex.format);
     const dropped = Number(ex.asked || 0) - Number(ex.count || 0);
-    if (ex.text) {
+    const hasContent = ex.text || ex.download_url;
+    if (hasContent) {
       state = "done";
-      body.push(ioNote("📦 " + String(ex.name || "") + " · " + Number(ex.count || 0) + " bài"
+      const isZip = String(ex.format || "") === "zip";
+      const sizeInfo = isZip && ex.download_url ? (" · " + (ex.count || 0) + " bài") : "";
+      body.push(ioNote("📦 " + String(ex.name || "") + sizeInfo
         + (dropped > 0 ? " · bỏ " + dropped + " bài không có link nguồn" : "")
         + (ex.note ? " · " + ex.note : ""), "ok"));
-      body.push(el("pre", "doc", ioPreviewSample(ex)));
-      body.push(button("⬇ Lưu " + String(ex.name || "file"), (spec[3] || "")
-        + " — tải về bằng trình duyệt (thường vào folder Downloads). Nội dung đã dựng xong nên bấm không gọi Python lại.",
-        () => downloadIo(ex)));
+      if (ex.text) {
+        body.push(el("pre", "doc", ioPreviewSample(ex)));
+      }
+      if (ex.download_url) {
+        body.push(button("⬇ Tải " + String(ex.name || "file.zip"),
+          "Tải về bằng trình duyệt (thường vào folder Downloads). File đã sẵn sàng trên server.",
+          () => downloadIo(ex)));
+      } else {
+        body.push(button("⬇ Lưu " + String(ex.name || "file"), (spec[3] || "")
+          + " — tải về bằng trình duyệt (thường vào folder Downloads). Nội dung đã dựng xong nên bấm không gọi Python lại.",
+          () => downloadIo(ex)));
+      }
     } else body.push(ioNote("⚠ " + String(ex.line || ""), "bad"));  // quá trần: nói rõ chứ không cắt im
   }
   if (!body.length) body.push(ioNote("Chưa có gì để xem. Chọn file hoặc dán chữ ở ô Import, hoặc bấm một dạng ở ô"
@@ -3573,17 +3585,19 @@ function downloadIo(r) {
   const csv = String(r.format || "") === "csv";
   const isZip = String(r.format || "") === "zip";
   if (isZip) {
-    // ZIP là base64 -> decode rồi tạo blob application/zip
-    const bin = Uint8Array.from(atob(r.data_b64 || ""), c => c.charCodeAt(0));
-    const blob = new Blob([bin], { type: "application/zip" });
-    const url = URL.createObjectURL(blob);
+    // P48: ZIP dùng URL /media/ trực tiếp (file đã ghi ra DATA/exports/, đăng ký media_file_mgr)
+    const url = r.download_url;
+    if (!url) {
+      alert("Chưa có link tải — file đang được chuẩn bị, vui lòng thử lại sau giây lát.");
+      return;
+    }
     const a = document.createElement("a");
     a.href = url;
     a.download = String(r.name || "fbtool-export.zip");
+    a.rel = "noopener";
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
     return;
   }
   // BOM cho CSV: Excel mở UTF-8 mà không có BOM thì dấu tiếng Việt thành chữ lạ
