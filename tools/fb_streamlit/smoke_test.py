@@ -7723,7 +7723,7 @@ try:
     check("P32b modal News 'Đăng lại' — bài đã có link: web_publisher có republish() "
           "lưu link cũ vào history rồi xóa link + gọi publish_one; "
           "grid_actions có event webpub_republish; frontend có nút .nrebtn + send webpub_republish",
-          "def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE," in _p32b_wp
+          "def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False)" in _p32b_wp
           and "on_stage=None" in _p32b_wp
           and "'previous_link': old_link" in _p32b_wp
           and "republishing': True" in _p32b_wp
@@ -7758,7 +7758,7 @@ check("P41a web_publisher báo stage THẬT qua on_stage ở publish_one/republi
       "(mốc Playwright: Posts, form, B1, B3, B2, Published, Save, đối soát link)",
       "def _stage(on_stage, label: str, pct: int)" in _p41_wp
       and "def publish_one(root: Path, sid: str, *, headed: bool = False, site: str = DEFAULT_SITE," in _p41_wp
-      and "def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None)" in _p41_wp
+      and "def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False)" in _p41_wp
       and "def reconcile_auto(root: Path, sid: str, *, site: str | None = None, headed: bool = False," in _p41_wp
       and "_stage(on_stage, 'Mở Chromium', 8)" in _p41_wp
       and "_stage(on_stage, 'Điền Title B1', 28)" in _p41_wp

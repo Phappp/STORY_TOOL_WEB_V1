@@ -668,7 +668,7 @@ def reconcile_auto(root: Path, sid: str, *, site: str | None = None, headed: boo
     return url
 
 
-def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None) -> str:
+def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False) -> str:
     """Đăng lại một bài đã có link: giữ link cũ trong history, xóa link hiện tại,
     tạo bài mới trên website và ghi link mới.
 
@@ -692,7 +692,7 @@ def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None) 
                          web_publish={'state': 'ready', 'site': site, 'at': time.time(),
                                       'previous_link': old_link, 'republishing': True},
                          web_publish_history=history[-30:])
-    url = publish_one(root, sid, site=site, on_stage=on_stage)
+    url = publish_one(root, sid, site=site, on_stage=on_stage, headed=headed)
     return url
 
 
