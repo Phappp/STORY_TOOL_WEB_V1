@@ -5275,13 +5275,18 @@ try:
     finally:
         prov._codex_rate_limits_live = _REAL_LIVE_P18I
 
+    _p18i_app = (Path(__file__).resolve().parent / "app.py").read_text(encoding="utf-8")
+    _p18i_prov_src = _p18i_app.split("def page_providers", 1)[1].split("def page_workspace", 1)[0]
     check("P18i danh tính chỉ phục vụ màn XEM: grid / grid_actions / steps + HTML component không đọc "
-          "auth.json, không biết codex_identity là gì — không có ngả nào cho browser lấy email của anh",
+          "auth.json, không biết codex_identity là gì — không có ngả nào cho browser lấy email của anh; "
+          "app.py chỉ dùng nó ở màn Provider (P45b: nói rõ nhà này là tài khoản nào), không phải đường "
+          "payload của lưới",
           all(("codex_identity" not in (Path(__file__).resolve().parent / f).read_text(encoding="utf-8")
                and "auth.json" not in (Path(__file__).resolve().parent / f).read_text(encoding="utf-8"))
               for f in ("grid.py", "grid_actions.py", "steps.py"))
           and "auth.json" not in (Path(__file__).resolve().parent / "grid_frontend" / "index.html").read_text(encoding="utf-8")
-          and "codex_identity" not in (Path(__file__).resolve().parent / "app.py").read_text(encoding="utf-8"))
+          and _p18i_app.count("codex_identity") == _p18i_prov_src.count("codex_identity")
+          and _p18i_prov_src.count("codex_identity") > 0)
 finally:
     for _k18i, _v18i in _P18I_ENV_OLD.items():
         if _v18i is None:
@@ -5543,10 +5548,11 @@ try:
           and all("codex_home" not in (Path(__file__).resolve().parent / f).read_text(encoding="utf-8")
                   for f in ("grid.py", "grid_actions.py", "steps.py")))
     check("P18h chữ cũ phải biến mất khỏi MỌI màn: không còn 'chưa nối nhà này vào đường chạy' trong "
-          "providers.py lẫn cảnh báo ⚠ trong app.py — nếu còn là hai màn đang nói hai sự thật khác nhau",
+          "providers.py lẫn cảnh báo ⚠ trong app.py — nếu còn là hai màn đang nói hai sự thật khác nhau; "
+          "màn Provider phải KHẲNG ĐỊNH ⚡/▶ chạy bằng chính nhà của bộ (P45b giữ nguyên câu đó)",
           "chưa nối nhà này vào đường chạy" not in _p18f_src
           and "⚠ đường chạy ⚡/▶ vẫn dùng home mặc định" not in _p18f_app_src
-          and "P18h đã nối vào đường chạy" in _p18f_app_src)
+          and "⚡/▶ của bộ này chạy bằng chính nhà đó" in _p18f_app_src)
 finally:
     prov.subprocess = _REAL_SUB_P18H
     prov._codex_bin = _REAL_BIN_P18H
@@ -7154,6 +7160,88 @@ finally:
     audio.merge = _p45_merge_real
     shutil.rmtree(_p45_box, ignore_errors=True)
 # --- hết P45a ---
+
+# --- P45b: cấp NHÀ RIÊNG cho từng bộ Codex — tạo bộ mới KHÔNG ghi đè tài khoản đang dùng ---
+# Vì sao có mặt: ba bộ codex_cli chưa khai báo `<TÊN>_CODEX_HOME` cùng trỏ về ~/.codex, nên "đăng nhập
+# tài khoản 3" là CLI ghi auth.json vào nhà của tài khoản 1 — tài khoản 1 mất chỗ. P45b cấp nhà riêng
+# ngay lúc tạo bộ / bằng một nút, và UI phải NÓI RÕ đang có mấy nhà (= mấy tài khoản thật).
+_p45b_box = Path(tempfile.mkdtemp(prefix="fbsmoke_p45b_"))
+_p45b_env = _p45b_box / "env" / ".env"
+_p45b_env.parent.mkdir(parents=True, exist_ok=True)
+_p45b_env.write_bytes("CODEX2_CODEX_HOME=E:\\giu\\nguyen\r\nOTHER_KEY=abc\r\n".encode("utf-8"))
+_p45b_env_real = paths.env_path
+_p45b_env_old = {v: os.environ.get(v) for v in ("CODEX1_CODEX_HOME", "CODEX9_CODEX_HOME")}
+paths.env_path = lambda: _p45b_env
+try:
+    for _v in _p45b_env_old:
+        os.environ.pop(_v, None)
+    _p45b_made = prov.codex_ensure_home("CODEX9")
+    _p45b_raw = _p45b_env.read_bytes()
+    _p45b_text = _p45b_raw.decode("utf-8")
+    check("P45b tạo bộ Codex mới là CẤP NHÀ RIÊNG ngay: folder dưới CODEX_HOMES + dòng "
+          "`CODEX9_CODEX_HOME` ghi vào .env (giữ nguyên dòng cũ và kiểu xuống dòng CRLF) + nạp NGAY vào "
+          "process để lượt chạy kế dùng luôn, không phải khởi động lại Streamlit",
+          _p45b_made["created"] is True
+          and Path(_p45b_made["home"]) == _p45b_env.parent / "CODEX_HOMES" / "CODEX9"
+          and Path(_p45b_made["home"]).is_dir()
+          and os.environ.get("CODEX9_CODEX_HOME") == str(_p45b_made["home"])
+          and f"CODEX9_CODEX_HOME={_p45b_made['home']}" in _p45b_text
+          and "CODEX2_CODEX_HOME=E:\\giu\\nguyen" in _p45b_text
+          and "OTHER_KEY=abc" in _p45b_text
+          and "\r\n" in _p45b_text)
+    check("P45b bộ mới giờ chạy bằng nhà CỦA NÓ, không còn rơi về home mặc định của máy "
+          "(đây chính là chỗ trước kia làm tài khoản 3 đè tài khoản 1)",
+          prov.codex_home_for("CODEX9") == Path(_p45b_made["home"])
+          and prov.codex_home_for("CODEX1") != Path(_p45b_made["home"])
+          and prov.codex_home_var("CODEX9") == "CODEX9_CODEX_HOME")
+
+    _p45b_again = prov.codex_ensure_home("CODEX9")
+    check("P45b gọi lại là idempotent: KHÔNG tạo nhà thứ hai, KHÔNG thêm dòng .env thứ hai "
+          "(bấm nút hai lần / bộ đã khai báo từ trước đều không sinh tài khoản rác)",
+          _p45b_again["created"] is False
+          and Path(_p45b_again["home"]) == Path(_p45b_made["home"])
+          and _p45b_env.read_text(encoding="utf-8").count("CODEX9_CODEX_HOME=") == 1)
+
+    _p45b_bad = ""
+    try:
+        prov.codex_ensure_home("   ")
+    except prov.ProviderError as exc:
+        _p45b_bad = str(exc)
+    check("P45b tên bộ rỗng thì TỪ CHỐI cấp nhà — nếu không biến sẽ thành `CODEX_HOME` chung và "
+          "ghi đè đúng cái nhà mặc định mà tính năng này sinh ra để tránh",
+          "không cấp được nhà riêng" in _p45b_bad
+          and _p45b_env.read_text(encoding="utf-8").count("CODEX9_CODEX_HOME=") == 1
+          and "CODEX_HOME=" not in _p45b_env.read_text(encoding="utf-8").replace("CODEX9_CODEX_HOME=", "")
+                                                                         .replace("CODEX2_CODEX_HOME=", ""))
+
+    _p45b_rows = [{"id": 1, "name": "CODEX1", "kind": "codex_cli"},
+                  {"id": 2, "name": "CODEX9", "kind": "codex_cli"},
+                  {"id": 3, "name": "API1", "kind": "openai"}]
+    _p45b_acc = prov.codex_accounts(_p45b_rows)
+    check("P45b đếm tài khoản theo NHÀ: hai bộ Codex khác nhà là HAI tài khoản thật, bộ đã khai báo "
+          "được đánh dấu declared, bộ openai không bị tính vào",
+          len(_p45b_acc) == 2
+          and sorted(sum((a["providers"] for a in _p45b_acc), [])) == ["CODEX1", "CODEX9"]
+          and {a["declared"] for a in _p45b_acc} == {False, True})
+
+    _p45b_app = (Path(__file__).resolve().parent / "app.py").read_text(encoding="utf-8")
+    check("P45b app: thêm provider codex_cli là tự cấp nhà riêng; bộ đang DÙNG CHUNG nhà thì cảnh báo "
+          "+ nút '🏠 Cấp nhà riêng cho bộ này'; đầu trang Provider đếm 'N nhà / M bộ' để trả lời ngay "
+          "câu 'đang dùng được bao nhiêu tài khoản Codex'",
+          "prov.codex_ensure_home(name.strip())" in _p45b_app
+          and "Cấp nhà riêng cho bộ này" in _p45b_app
+          and "DÙNG CHUNG nhà với" in _p45b_app
+          and "nhà / {len(_codex_rows)} bộ" in _p45b_app
+          and "prov.codex_identity(home)" in _p45b_app)
+finally:
+    paths.env_path = _p45b_env_real
+    for _v, _old in _p45b_env_old.items():
+        if _old is None:
+            os.environ.pop(_v, None)
+        else:
+            os.environ[_v] = _old
+    shutil.rmtree(_p45b_box, ignore_errors=True)
+# --- hết P45b ---
 
 
 # --- P26c: modal B4 chọn RIÊNG file tiếng + giây cho TỪNG bài (nút "🎧 Chọn file + giây") ---

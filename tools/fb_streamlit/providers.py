@@ -481,6 +481,65 @@ def codex_home_for(provider_name="") -> Path:
     return Path(raw) if raw else codex_home()
 
 
+# ---------- P45b: cấp NHÀ RIÊNG cho một bộ Codex — chống ghi đè tài khoản ----------
+# Vì sao cần: mọi bộ codex_cli CHƯA khai báo `<TÊN>_CODEX_HOME` đều trỏ về CÙNG home mặc định
+# (~/.codex). Bấm "Đăng nhập Codex" ở bộ thứ ba là CLI ghi auth.json vào đúng nhà của bộ thứ nhất —
+# tài khoản 1 mất chỗ, tài khoản 3 "thành" tài khoản 1. Không có cảnh báo nào vì hai bộ nhìn như
+# hai tài khoản. Hàm dưới chỉ chạy khi người dùng bấm nút / lúc tạo bộ mới, và đường dẫn vẫn đi từ
+# file .env ra (giống P18h) — trình duyệt không bao giờ gửi home xuống.
+CODEX_HOMES_DIR = "CODEX_HOMES"
+
+
+def _env_set_line(var: str, value: str, file: Path | None = None) -> Path:
+    """Ghi/đè ĐÚNG một dòng `VAR=value` trong .env, giữ nguyên mọi dòng khác và kiểu xuống dòng.
+
+    Đọc/ghi ở mức BYTE: `read_text` dịch CRLF thành LF nên không nhận ra file đang dùng kiểu nào —
+    ghi lại bằng LF sẽ làm cả file .env của anh đổi kiểu chỉ vì thêm một dòng. BOM (nếu có) cũng giữ.
+    """
+    path = Path(file) if file else paths.env_path()
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        raw = b""
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    text = raw[len(bom):].decode("utf-8", errors="replace")
+    nl = "\r\n" if b"\r\n" in raw else "\n"
+    lines = text.splitlines()
+    wanted = f"{var}={value}"
+    for i, line in enumerate(lines):
+        key, sep, _ = line.partition("=")
+        if sep and key.strip() == var:
+            lines[i] = wanted
+            break
+    else:
+        lines.append(wanted)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bom + (nl.join(lines).rstrip("\r\n") + nl).encode("utf-8"))
+    return path
+
+
+def codex_ensure_home(provider_name) -> dict:
+    """Cấp nhà RIÊNG cho một bộ Codex nếu chưa khai báo: tạo folder + ghi `<TÊN>_CODEX_HOME` vào .env
+    và nạp NGAY vào process (khỏi khởi động lại Streamlit).
+
+    Trả {home, var, created, file}. `created=False` khi bộ đã có nhà riêng từ trước — không đụng gì.
+    Tên bộ rỗng / không còn ký tự nào để đặt tên biến thì từ chối, vì var sẽ thành `CODEX_HOME` chung
+    và ghi đè đúng cái home mặc định mà hàm này sinh ra để tránh.
+    """
+    name = str(provider_name or "").strip()
+    var = codex_home_var(name)
+    if not name or var == "CODEX_HOME":
+        raise ProviderError("Tên bộ Codex không hợp lệ — không cấp được nhà riêng (cần ít nhất một chữ/số).")
+    current = os.getenv(var, "").strip()
+    if current:
+        return {"home": Path(current), "var": var, "created": False, "file": paths.env_path()}
+    home = paths.env_path().parent / CODEX_HOMES_DIR / _env_var_name(name)
+    home.mkdir(parents=True, exist_ok=True)
+    env_file = _env_set_line(var, str(home))
+    os.environ[var] = str(home)  # có hiệu lực ngay cho _codex_child_env / codex_home_for
+    return {"home": home, "var": var, "created": True, "file": env_file}
+
+
 def _field(row, key, default=""):
     """Đọc một cột từ cả dict lẫn sqlite3.Row — `db.list_providers` trả Row, mà Row không có .get()."""
     try:

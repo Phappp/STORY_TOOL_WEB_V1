@@ -919,6 +919,24 @@ def page_presets(c):
 
 def page_providers(c):
     rows = db.list_providers(c)
+    # P45b: trả lời ngay câu "đang dùng được bao nhiêu tài khoản Codex" — đếm theo NHÀ (home), không
+    # theo tên bộ: nhiều bộ cùng một home là MỘT tài khoản, đăng nhập bộ này sẽ đè bộ kia.
+    _codex_rows = [r for r in rows if r["kind"] == "codex_cli"]
+    if _codex_rows:
+        _accts = prov.codex_accounts(rows)
+        with st.expander(f"🎧 Tài khoản Codex đang dùng: {len(_accts)} nhà / {len(_codex_rows)} bộ",
+                         expanded=False):
+            for _a in _accts:
+                _ident = prov.codex_identity(_a["home"])
+                _who = (f" — {_ident.get('email') or '?'}"
+                        + (f" ({_ident.get('plan')})" if _ident.get("plan") else "")) if _ident else " — chưa đăng nhập"
+                _shared = "" if len(_a["providers"]) == 1 else \
+                    f" · ⚠ {len(_a['providers'])} bộ DÙNG CHUNG nhà này (đăng nhập bộ này đè bộ kia)"
+                st.markdown(f"- **{', '.join(_a['providers'])}** → `{_a['home']}`{_who}{_shared}"
+                            + ("" if _a["declared"] else f" · khai báo bằng `{_a['var']}`"))
+            st.caption("Mỗi NHÀ là một tài khoản thật. Bộ mới tạo được tool tự cấp nhà riêng, nên không "
+                       "đụng tài khoản đang dùng; muốn dùng chung thì xóa dòng `<TÊN>_CODEX_HOME` của bộ đó "
+                       f"trong `{paths.env_path()}`.")
     st.subheader("Thêm provider")
     with st.form("provider_form", clear_on_submit=True):
         name = st.text_input("Tên *", placeholder="OpenRouter")
@@ -933,6 +951,16 @@ def page_providers(c):
                 try:
                     db.add_provider(c, name.strip(), kind, base_url.strip(), key_env.strip(), models)
                     st.success(f"Đã thêm '{name}'.")
+                    # P45b: bộ Codex mới PHẢI có nhà riêng ngay từ lúc tạo. Nếu để trống, nó rơi về
+                    # home mặc định (~/.codex) — đăng nhập bộ mới là ghi đè tài khoản của bộ đang dùng.
+                    if kind == "codex_cli":
+                        try:
+                            made = prov.codex_ensure_home(name.strip())
+                            st.info(f"Cấp nhà riêng cho bộ Codex này: `{made['home']}`"
+                                    + (f" (đã ghi `{made['var']}` vào `{made['file']}`)"
+                                       if made["created"] else " (đã khai báo từ trước)."))
+                        except prov.ProviderError as exc:
+                            st.warning(f"Chưa cấp được nhà riêng: {exc}")
                 except db.sqlite3.IntegrityError:
                     st.error("Tên provider đã tồn tại.")
 
@@ -1029,16 +1057,42 @@ def page_providers(c):
         if r["kind"] == "openai" and not (r["key_env"] or "").strip():
             st.caption("Lưu ý: provider không có key env thì request sẽ gửi không Authorization header (chỉ dùng được với endpoint công khai).")
         if r["kind"] == "codex_cli":
+            _flash = st.session_state.pop("_codex_home_ok", "")
+            if _flash:
+                st.success(_flash)
             home = prov.codex_home_for(r["name"])
             var = prov.codex_home_var(r["name"])
+            _ident = prov.codex_identity(home)
+            _group = next((a for a in prov.codex_accounts(db.list_providers(c))
+                           if r["name"] in a["providers"]), None)
+            _mates = [p for p in (_group["providers"] if _group else []) if p != r["name"]]
             st.caption(
                 f"Nhà CLI của **{r['name']}**: `{home}`"
-                + ("" if home == prov.codex_home()
-                   else " · ⚡/▶ của bộ này chạy bằng chính nhà đó (P18h đã nối vào đường chạy).")
-                + f" Muốn thêm tài khoản Codex thật: tạo bộ `codex_cli` mới rồi thêm dòng "
-                  f"`{var}=<đường dẫn home>` vào `{paths.env_path()}` (tool tự đọc, không nhập đường dẫn ở đâu khác). "
-                  f" Hai bộ cùng một home là MỘT tài khoản — không cộng dung lượng."
+                + (f" — {_ident['email']}" + (f" ({_ident['plan']})" if _ident.get("plan") else "")
+                   if _ident.get("email") else " — chưa đăng nhập (chưa có `auth.json`)")
+                + " · ⚡/▶ của bộ này chạy bằng chính nhà đó."
             )
+            if _mates:
+                st.warning(
+                    f"⚠ **{r['name']}** đang DÙNG CHUNG nhà với **{', '.join(_mates)}** — đó là MỘT tài khoản "
+                    f"Codex thật, không cộng thêm dung lượng. Đăng nhập bộ này là ghi đè đăng nhập của bộ kia. "
+                    "Bấm nút dưới để cấp nhà riêng (nhà mới sẽ trống đăng nhập, phải Đăng nhập lại tài khoản khác)."
+                )
+                if st.button("🏠 Cấp nhà riêng cho bộ này", key=f"provider_home_{rid}"):
+                    try:
+                        made = prov.codex_ensure_home(r["name"])
+                        st.session_state["_codex_home_ok"] = (
+                            f"Đã cấp nhà riêng `{made['home']}` cho {r['name']} (`{made['var']}` trong "
+                            f"`{made['file']}`). Bấm “🔑 Đăng nhập Codex (mở browser)” để đăng nhập tài khoản "
+                            "KHÁC vào nhà này — tài khoản đang dùng ở nhà cũ vẫn nguyên.")
+                        st.rerun()
+                    except prov.ProviderError as exc:
+                        st.error(str(exc))
+            elif home == prov.codex_home():
+                st.caption("Đây là nhà MẶC ĐỊNH của máy. Bộ Codex tạo mới được tool tự cấp nhà riêng, nên "
+                           "tài khoản ở nhà này không bị bộ khác ghi đè.")
+            else:
+                st.caption(f"Nhà riêng: `{var}` = `{home}` — bộ khác không đụng tới.")
             l1, l2, l3 = st.columns(3)
             if l1.button("🔑 Đăng nhập Codex (mở browser)",
                          help=f"Đăng nhập vào đúng nhà {home} của bộ này — tài khoản khác thì home khác, "
