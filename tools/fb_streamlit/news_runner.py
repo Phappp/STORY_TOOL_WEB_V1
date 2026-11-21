@@ -16,6 +16,8 @@ Runner không đụng Streamlit. Executor mặc định gọi `web_publisher`; t
 
 from __future__ import annotations
 
+import functools
+import inspect
 import threading
 import time
 from dataclasses import dataclass, field
@@ -37,17 +39,24 @@ ITEM_CANCEL = "cancelled"
 TERMINAL = (ITEM_DONE, ITEM_REVIEW, ITEM_ERROR, ITEM_SKIP, ITEM_CANCEL)
 
 
-def _default_executor(root: Path, sid: str, site: str, kind: str, on_stage, headed: bool = False) -> str:
-    """Chạy một bài bằng `web_publisher` — mặc định ẩn Chromium, chỉ login mới mở cửa sổ."""
+def _default_executor(root: Path, sid: str, site: str, kind: str, on_stage, headed: bool = False,
+                      image_source: str = "b2") -> str:
+    """Chạy một bài bằng `web_publisher` — mặc định ẩn Chromium, chỉ login mới mở cửa sổ.
+
+    P50: `image_source="auto"` cho phép lấy ảnh B0 làm Featured Image khi bài thiếu ảnh B2
+    (bật bằng nút ảnh B0 trên thanh lưới). Mặc định "b2" giữ nguyên luật cũ.
+    """
     import web_publisher as wp
 
     if kind == "republish":
-        return wp.republish(root, sid, site=site, on_stage=on_stage, headed=headed)
+        return wp.republish(root, sid, site=site, on_stage=on_stage, headed=headed,
+                            image_source=image_source)
     if kind == "reconcile":
         return wp.reconcile_auto(root, sid, site=site, on_stage=on_stage, headed=headed)
     if kind == "new_post":
         wp.reset_needs_review_for_new_post(root, sid, site=site)
-        return wp.publish_one(root, sid, site=site, on_stage=on_stage, headed=headed)
+        return wp.publish_one(root, sid, site=site, on_stage=on_stage, headed=headed,
+                              image_source=image_source)
     if kind == "retry":
         story = stories.load_story(root, sid)
         pub = dict(story.get("web_publish") or {})
@@ -55,8 +64,21 @@ def _default_executor(root: Path, sid: str, site: str, kind: str, on_stage, head
             # đưa về ready để publish_one không coi đây là lượt đăng dở; link vẫn trống.
             stories.update_story(root, sid, web_publish={"state": "ready", "site": site,
                                                           "at": time.time()})
-        return wp.publish_one(root, sid, site=site, on_stage=on_stage, headed=headed)
-    return wp.publish_one(root, sid, site=site, on_stage=on_stage, headed=headed)
+        return wp.publish_one(root, sid, site=site, on_stage=on_stage, headed=headed,
+                              image_source=image_source)
+    return wp.publish_one(root, sid, site=site, on_stage=on_stage, headed=headed,
+                          image_source=image_source)
+
+
+@functools.lru_cache(maxsize=32)
+def _executor_takes_image(fn) -> bool:
+    """Executor giả trong test cũ chỉ nhận 6 tham số — chỉ gửi `image_source` khi nó thật sự nhận."""
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return "image_source" in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 @dataclass
@@ -68,6 +90,7 @@ class Job:
     site: str
     kind: str
     headed: bool = False
+    image_source: str = "b2"  # P50: "auto" = B2 nếu có, thiếu thì ảnh B0; "b2" = luật cũ
     started_at: float = field(default_factory=time.time)
     finished_at: float = 0.0
     cancel_requested: bool = False
@@ -96,7 +119,8 @@ class NewsRunner:
         self._login_thread: threading.Thread | None = None
 
     # ---------- grid gọi, luôn ở thread chính ----------
-    def submit(self, ids, root: Path, site: str, kind: str = "publish", headed: bool = False) -> str:
+    def submit(self, ids, root: Path, site: str, kind: str = "publish", headed: bool = False,
+               image_source: str = "b2") -> str:
         """Nhận một lô đăng; trả dòng nói rõ đã nhận hay từ chối."""
         want = [str(i) for i in (ids or []) if str(i)]
         kind = kind if kind in KINDS else "publish"
@@ -114,7 +138,8 @@ class NewsRunner:
             for sid in want:
                 items[sid] = {"state": ITEM_IDLE, "stage": "Chờ tới lượt", "pct": 0,
                               "elapsed": 0.0, "started": 0.0, "url": "", "error": ""}
-            self._job = Job(ids=want, root=Path(root), site=site, kind=kind, headed=headed, items=items)
+            self._job = Job(ids=want, root=Path(root), site=site, kind=kind, headed=headed,
+                            image_source=image_source if image_source in ("b2", "auto") else "b2", items=items)
             self._message = f"Đã nhận {len(want)} bài — đăng tuần tự trên {site}."
             self._ensure_worker()
             self._cv.notify_all()
@@ -305,7 +330,12 @@ class NewsRunner:
                     item["pct"] = max(0, min(100, int(pct or 0)))
 
             try:
-                url = self.executor(job.root, sid, job.site, job.kind, on_stage, job.headed) or ""
+                if _executor_takes_image(self.executor):
+                    url = self.executor(job.root, sid, job.site, job.kind, on_stage, job.headed,
+                                        image_source=job.image_source) or ""
+                else:
+                    # executor giả của test cũ: giữ đúng hợp đồng 6 tham số
+                    url = self.executor(job.root, sid, job.site, job.kind, on_stage, job.headed) or ""
                 with self._cv:
                     it = job.items[sid]
                     it.update({"state": ITEM_DONE, "stage": "Xong", "pct": 100,

@@ -781,7 +781,10 @@ def _news_rows(all_rows: list[dict]) -> list[dict]:
                     "topic": str(row.get("topic") or ""),
                     "states": dict(row.get("states") or {}),
                     "web_publish": dict(row.get("web_publish") or {}),
-                    "link": str(row.get("link") or "")})
+                    "link": str(row.get("link") or ""),
+                    # P50: modal News cần biết bài có ảnh B0 để tính "Sẵn sàng" khi nút ảnh B0 bật.
+                    "b0ref": str(row.get("b0ref") or ""),
+                    "b0refs": int(row.get("b0refs") or 0)})
     return out
 
 
@@ -1028,6 +1031,8 @@ def render_component(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict], snap: 
                     # P21h: nút nhịp đọc nằm trong lưới nên lưới phải TỰ NÓI nó đang ở chế độ nào,
                     # còn con số giây thì lấy từ Python — để JS tự viết "5" là hứa một nhịp không ai chạy.
                     auto_refresh=refresh_state(ctx.root), refresh_seconds=REFRESH_SECONDS,
+                    # P50: nút ảnh B0 toàn cục ở thanh lưới — trạng thái đọc từ prefs workspace
+                    b0_fallback=ga.pref_b0_fallback(ctx.root),
                     image_max=ga.B2_IMAGE_MAX,
                     video_max=ga.B4_VIDEO_MAX,
                     # P21c: ô tải trong modal cần tự nói trần của NÓ (khác trần mục native) và

@@ -186,6 +186,27 @@ def pref_auto_refresh(root: Path) -> bool:
     return bool(load_prefs(root).get("auto_refresh"))
 
 
+# P50: nút ảnh B0 toàn cục — bật = bài thiếu ảnh B2 được dùng ẢNH B0 ĐẦU TIÊN cho
+# đăng báo (Featured Image) và cho B4 (ghép video). TẮT = luật cũ: phải có ảnh B2.
+def pref_b0_fallback(root: Path) -> bool:
+    return bool(load_prefs(root).get("b0_fallback"))
+
+
+def set_pref_b0_fallback(root: Path, on) -> str:
+    """Chỉ ghi prefs khi trạng thái thật sự đổi (luật P9b: tick làm mới không ghi file)."""
+    prefs = load_prefs(root)
+    want = bool(on)
+    if bool(prefs.get("b0_fallback")) is want:
+        return ""
+    prefs["b0_fallback"] = want
+    return save_prefs(root, prefs)
+
+
+def image_source_for(root: Path) -> str:
+    """Nguồn ảnh cho việc đăng báo: "auto" (B2 nếu có, thiếu thì B0) khi nút B0 bật, else "b2"."""
+    return "auto" if pref_b0_fallback(root) else "b2"
+
+
 def pref_providers(root: Path) -> dict:
     """Provider của từng bước theo prefs workspace — MỘT DANH SÁCH, thứ tự chính là ưu tiên.
 
@@ -367,6 +388,9 @@ def merge_b4(ctx: Ctx, sid: str, force: bool = False, audio_name: str = "", seco
     P46a: `image_from == "auto"` = nút ghép CHÍNH tự chọn: có `image.png` thì ghép từ B2 như cũ, thiếu
     ảnh B2 mà có ảnh tham chiếu B0 thì ghép từ B0. Chỉ nút riêng lẻ gửi "auto" — đường hàng loạt
     (⚡/▶) vẫn để trống như trước nên KHÔNG tự đổi nguồn ảnh sau lưng anh.
+
+    P50: trừ khi nút ảnh B0 toàn cục đang BẬT (`pref_b0_fallback`) — lúc đó `image_from` rỗng của
+    ⚡/▶ được hiểu là "auto" (B2 trước, thiếu mới B0), đúng ý người bật nút.
     """
     setup = audio_setup(ctx.root)
     info = setup["ffmpeg"]
@@ -403,6 +427,10 @@ def merge_b4(ctx: Ctx, sid: str, force: bool = False, audio_name: str = "", seco
         secs = int(setup["seconds"])
     secs = min(AUDIO_SECONDS_MAX, max(AUDIO_SECONDS_MIN, secs))
     want = str(image_from or "")
+    if not want and pref_b0_fallback(ctx.root):
+        # P50: nút ảnh B0 đang bật -> đường hàng loạt (⚡/▶, vốn không gửi image_from) cũng
+        # dùng "auto": ảnh B2 nếu có, thiếu mới lấy ảnh B0. Tắt thì giữ nguyên luật B2.
+        want = "auto"
     src = want
     if want == "auto":
         # P46a: thứ tự ưu tiên của nút ghép chính — ảnh B2 trước (như mọi khi), không có thì B0.
@@ -2466,6 +2494,14 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             want = bool(event.get("on"))
             note = set_pref_auto_refresh(ctx.root, want)
             out.lines = [note or f"Tự làm mới: {'BẬT' if want else 'TẮT'} (lưu theo workspace)."]
+        elif source == "b0_fallback":
+            # P50: nút ảnh B0 toàn cục — chỉ là prefs của workspace (đăng báo + B4 đọc lại từ đây).
+            want = bool(event.get("on"))
+            note = set_pref_b0_fallback(ctx.root, want)
+            out.lines = [note or (
+                "Ảnh B0: BẬT — bài thiếu ảnh B2 sẽ dùng ảnh B0 đầu tiên khi đăng báo và ghép B4."
+                if want else
+                "Ảnh B0: TẮT — đăng báo và B4 lại yêu cầu ảnh B2 như cũ.")]
         elif source == "open":
             out.select, out.nav = sid, "Tạo bài"
         elif source == "b4_pick":
@@ -2496,7 +2532,8 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             if not ids:
                 out.lines = ["Không có bài nào ĐANG TRONG HÀNG ĐỢI để đăng."]
             else:
-                line = nr.RUNNER.submit(ids, ctx.root, site, kind="publish", headed=headed)
+                line = nr.RUNNER.submit(ids, ctx.root, site, kind="publish", headed=headed,
+                                        image_source=image_source_for(ctx.root))
                 out.lines = [line]
                 if dropped:
                     out.lines.append(f"Bỏ {dropped} bài không còn trong hàng đợi.")
@@ -2518,7 +2555,8 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             if not ids:
                 out.lines = ["Không có bài nào ĐANG TRONG HÀNG ĐỢI để đăng lại."]
             else:
-                line = nr.RUNNER.submit(ids, ctx.root, site, kind="republish", headed=headed)
+                line = nr.RUNNER.submit(ids, ctx.root, site, kind="republish", headed=headed,
+                                        image_source=image_source_for(ctx.root))
                 out.lines = [line]
                 if dropped:
                     out.lines.append(f"Bỏ {dropped} bài không còn trong hàng đợi.")
@@ -2539,7 +2577,8 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             if not ids:
                 out.lines = [f"Không có bài nào ĐANG TRONG HÀNG ĐỢI để {label}."]
             else:
-                line = nr.RUNNER.submit(ids, ctx.root, site, kind=kind, headed=headed)
+                line = nr.RUNNER.submit(ids, ctx.root, site, kind=kind, headed=headed,
+                                        image_source=image_source_for(ctx.root))
                 out.lines = [line]
                 out.news = {"notice": line}
         elif source == "webpub_link":

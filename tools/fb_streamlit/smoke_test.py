@@ -1,4 +1,5 @@
 import base64
+import zipfile
 import inspect
 import json
 import re
@@ -2073,11 +2074,23 @@ at_im.session_state[fbgrid.KEY] = {"event_id": "evt-io-zip", "source": "export_r
                                    "format": "zip", "ids": made[:2]}
 at_im.run()
 zip_exp = captured.get("io_response") or {}
-check("P22b export ZIP folder story nguyên vẹn: trả base64, count đúng, tên .zip, giải nén được",
+_p22b_zip_file = paths.data_dir() / "exports" / str(zip_exp.get("name") or "")
+try:
+    _p22b_zip_names = zipfile.ZipFile(_p22b_zip_file).namelist()
+except Exception:
+    _p22b_zip_names = []
+check("P22b export ZIP folder story nguyên vẹn: ghi file trong DATA/exports, trả download_url /media/, "
+      "count đúng, tên .zip, giải nén được (P48: không còn base64 qua kênh component)",
       not at_im.exception and zip_exp.get("format") == "zip" and zip_exp.get("count") == 2
       and str(zip_exp.get("name") or "").endswith(".zip")
-      and "data_b64" in zip_exp
-      and len(base64.b64decode(zip_exp["data_b64"])) > 0)
+      and "/media/" in str(zip_exp.get("download_url") or "")
+      and not zip_exp.get("data_b64")
+      and _p22b_zip_file.is_file()
+      and len(_p22b_zip_names) >= 2)
+try:  # file ZIP của lượt test nằm trong DATA/exports thật — dọn ngay, đừng để rác
+    _p22b_zip_file.unlink(missing_ok=True)
+except OSError:
+    pass
 captured.clear()
 at_im.session_state[fbgrid.KEY] = {"event_id": "evt-io-badkind", "source": "export_request",
                                    "format": "xlsx", "ids": made[:1]}
@@ -4453,8 +4466,9 @@ check("P21d thanh nút đúng thứ tự tìm · lọc (P35a) · nhịp đọc (
       "P41f thêm nút '✓ Đã đăng hàng đợi' sau ▶ Bắt đầu; "
       "P41h giữ nút phễu 'Lọc bài' trong bar (chỉ ẩn selectbox NGOÀI grid); "
       "P43a thêm nút workspace khác đang chạy (otherWsButton) cạnh usage, tự ẩn khi không có ai chạy "
-      "P44b thêm nút đổi workspace (wsSwitchButton) ở đầu thanh — 18 bar.appendChild (wsSwitchButton + searchBox + 12 nút + 4 separator + statsBar), không ô chọn tất cả",
-      _p21d_bar.count("bar.appendChild(") == 18
+      "P44b thêm nút đổi workspace (wsSwitchButton) ở đầu thanh; P50 thêm nút ảnh B0 (b0FallbackButton) cạnh nút mở rộng — "
+      "19 bar.appendChild (wsSwitchButton + searchBox + 13 nút + 4 separator + statsBar), không ô chọn tất cả",
+      _p21d_bar.count("bar.appendChild(") == 19
       and "pickAll" not in _p21d_bar
       and "filterButton" in _p21d_bar
       and _append_calls(_p21d_bar) == sorted(_append_calls(_p21d_bar)))
@@ -7418,6 +7432,91 @@ finally:
 # --- hết P46a ---
 
 
+# --- P50: nút ảnh B0 toàn cục (cạnh nút mở rộng) — đăng báo + B4 lấy ảnh B0 khi thiếu ảnh B2 ---
+_p50_box = Path(tempfile.mkdtemp(prefix="fbsmoke_p50_"))
+_p50_dd, _p50_rec = paths.data_dir, stories._recents_path
+paths.data_dir = lambda: _p50_box / "DATA"
+stories._recents_path = lambda: _p50_box / "workspaces.json"
+_p50_root = stories.set_current(stories.validate_root(_p50_box / "ws_p50"))
+import web_publisher as _p50_wp  # noqa: E402
+try:
+    check("P50 mặc định TẮT: prefs workspace chưa có `b0_fallback`, `image_source_for` = 'b2' như luật cũ",
+          ga.pref_b0_fallback(_p50_root) is False and ga.image_source_for(_p50_root) == "b2")
+    ga.set_pref_b0_fallback(_p50_root, True)
+    check("P50 bật nút: prefs ghi `b0_fallback = true`, `image_source_for` = 'auto' (B2 nếu có, thiếu mới B0)",
+          ga.pref_b0_fallback(_p50_root) is True and ga.image_source_for(_p50_root) == "auto")
+    ga.set_pref_b0_fallback(_p50_root, False)
+    check("P50 tắt nút: trở lại `image_source_for` = 'b2' — không âm thầm giữ B0 cho lần đăng sau",
+          ga.pref_b0_fallback(_p50_root) is False and ga.image_source_for(_p50_root) == "b2")
+
+    _p50_s = stories.create_story(_p50_root, topic="chi co anh B0")["folder"]
+    stories.save_step_text(_p50_root, _p50_s.name, "b1", "Tieu de bai")
+    stories.save_step_text(_p50_root, _p50_s.name, "b3", "Noi dung SEO du dai de dang thu tren website.")
+    (_p50_s / "refs").mkdir()
+    (_p50_s / "refs" / "ref_1.png").write_bytes(b"ref 1")
+    try:
+        _p50_wp.materials(_p50_root, _p50_s.name)
+        _p50_strict = ""
+    except _p50_wp.PublishError as exc:
+        _p50_strict = str(exc)
+    _p50_auto = _p50_wp.materials(_p50_root, _p50_s.name, image_source="auto")
+    check("P50 `materials`: mặc định vẫn đòi ảnh B2; 'auto' lấy `refs/ref_1.png` và đánh dấu from_b0",
+          "B2 Image" in _p50_strict and _p50_auto.image.name == "ref_1.png"
+          and _p50_auto.from_b0 is True)
+    (_p50_s / "image.png").write_bytes(b"png B2")
+    _p50_b2 = _p50_wp.materials(_p50_root, _p50_s.name, image_source="auto")
+    check("P50 'auto' vẫn ƯU TIÊN ảnh B2 khi bài có `image.png` — nút B0 chỉ là đường lui, không ép B0",
+          _p50_b2.image.name == "image.png" and _p50_b2.from_b0 is False)
+
+    import news_runner as _p50_nr  # noqa: E402
+    _p50_seen = {}
+
+    def _p50_exec(root, sid, site, kind, on_stage, headed=False, image_source="b2"):
+        _p50_seen["image_source"] = image_source
+        return "https://news.test/" + sid
+
+    stories.update_story(_p50_root, _p50_s.name, queued=True)
+    _p50_runner = _p50_nr.NewsRunner(executor=_p50_exec)
+    _p50_runner.submit([_p50_s.name], _p50_root, "https://news.test", "publish",
+                       image_source="auto")
+    _p50_deadline = time.time() + 5
+    while _p50_runner.snapshot()["busy"] and time.time() < _p50_deadline:
+        time.sleep(0.02)
+    check("P50 runner News chuyển `image_source` xuống executor của từng bài (không tự đổi nguồn ảnh)",
+          _p50_seen.get("image_source") == "auto"
+          and _p50_runner.snapshot()["items"][_p50_s.name]["state"] == "done")
+    _p50_runner.stop()
+
+    _p50_ga = (Path(__file__).resolve().parent / "grid_actions.py").read_text(encoding="utf-8")
+    _p50_gd = (Path(__file__).resolve().parent / "grid.py").read_text(encoding="utf-8")
+    _p50_fe = (Path(__file__).resolve().parent / "grid_frontend" / "index.html").read_text(encoding="utf-8")
+    _p50_nr_src = (Path(__file__).resolve().parent / "news_runner.py").read_text(encoding="utf-8")
+    check("P50 nối dây đủ ba lớp: prefs + event `b0_fallback`; B4 hàng loạt đọc prefs khi `image_from` rỗng; "
+          "payload grid đẩy `b0_fallback`; webpub gửi `image_source_for`; NewsRunner truyền tiếp",
+          "def pref_b0_fallback" in _p50_ga and "def set_pref_b0_fallback" in _p50_ga
+          and 'elif source == "b0_fallback":' in _p50_ga
+          and "if not want and pref_b0_fallback(ctx.root):" in _p50_ga
+          and "image_source=image_source_for(ctx.root)" in _p50_ga
+          and "b0_fallback=ga.pref_b0_fallback(ctx.root)" in _p50_gd
+          and '"b0refs": int(row.get("b0refs") or 0)' in _p50_gd
+          and "image_source: str = \"b2\"" in _p50_nr_src
+          and "image_source=job.image_source" in _p50_nr_src)
+    check("P50 frontend: nút icon `image` nằm NGAY SAU nút mở rộng, gửi event `b0_fallback`, "
+          "modal News tính 'Sẵn sàng · ảnh B0' khi thiếu B2 mà có refs",
+          "function b0FallbackButton()" in _p50_fe
+          and "bar.appendChild(b0FallbackButton());" in _p50_fe
+          and _p50_fe.index("bar.appendChild(expandButton());")
+          < _p50_fe.index("bar.appendChild(b0FallbackButton());")
+          and 'source: "b0_fallback"' in _p50_fe
+          and "Sẵn sàng · ảnh B0" in _p50_fe
+          and "b0_fallback: args.b0_fallback === true" in _p50_fe)
+finally:
+    paths.data_dir = _p50_dd
+    stories._recents_path = _p50_rec
+    shutil.rmtree(_p50_box, ignore_errors=True)
+# --- hết P50 ---
+
+
 # --- P26c: modal B4 chọn RIÊNG file tiếng + giây cho TỪNG bài (nút "🎧 Chọn file + giây") ---
 _p26c_box = Path(tempfile.mkdtemp(prefix="fbsmoke_p26c_"))
 _p26c_dd, _p26c_rec = paths.data_dir, stories._recents_path
@@ -7723,7 +7822,7 @@ try:
     check("P32b modal News 'Đăng lại' — bài đã có link: web_publisher có republish() "
           "lưu link cũ vào history rồi xóa link + gọi publish_one; "
           "grid_actions có event webpub_republish; frontend có nút .nrebtn + send webpub_republish",
-          "def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False)" in _p32b_wp
+          "def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False," in _p32b_wp
           and "on_stage=None" in _p32b_wp
           and "'previous_link': old_link" in _p32b_wp
           and "republishing': True" in _p32b_wp
@@ -7758,17 +7857,18 @@ check("P41a web_publisher báo stage THẬT qua on_stage ở publish_one/republi
       "(mốc Playwright: Posts, form, B1, B3, B2, Published, Save, đối soát link)",
       "def _stage(on_stage, label: str, pct: int)" in _p41_wp
       and "def publish_one(root: Path, sid: str, *, headed: bool = False, site: str = DEFAULT_SITE," in _p41_wp
-      and "def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False)" in _p41_wp
+      and "def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False," in _p41_wp
       and "def reconcile_auto(root: Path, sid: str, *, site: str | None = None, headed: bool = False," in _p41_wp
       and "_stage(on_stage, 'Mở Chromium', 8)" in _p41_wp
       and "_stage(on_stage, 'Điền Title B1', 28)" in _p41_wp
-      and "_stage(on_stage, 'Upload ảnh B2', 62)" in _p41_wp
+      and "_stage(on_stage, f'Upload ảnh {img_label}', 62)" in _p41_wp
       and "_stage(on_stage, 'Bấm Save', 86)" in _p41_wp
       and "_stage(on_stage, 'Đối soát link sau Save', 96)" in _p41_wp)
 
 check("P41a grid_actions: webpub_start/login/republish giao runner nền rồi trả lời ngay; "
       "có webpub_cancel; grid.py đẩy news_job mỗi tick + ép đọc lại folder khi runner đang ghi",
-      'nr.RUNNER.submit(ids, ctx.root, site, kind="publish", headed=headed)' in _p41_ga
+      'nr.RUNNER.submit(ids, ctx.root, site, kind="publish", headed=headed,' in _p41_ga
+      and "image_source=image_source_for(ctx.root)" in _p41_ga
       and "nr.RUNNER.login_async(ctx.root, site)" in _p41_ga
       and "nr.RUNNER.cancel()" in _p41_ga
       and 'elif source == "webpub_cancel":' in _p41_ga

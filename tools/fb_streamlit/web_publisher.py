@@ -97,21 +97,34 @@ class Materials:
     title: str
     article: str
     image: Path
+    from_b0: bool = False  # P50: Featured Image lấy từ refs/ (B0) vì bài thiếu ảnh B2
 
 
-def materials(root: Path, sid: str) -> Materials:
+def materials(root: Path, sid: str, image_source: str = 'b2') -> Materials:
+    """Bộ chữ + ảnh để đăng.
+
+    P50: `image_source = "auto"` = ưu tiên ảnh B2 (`image.png`); bài thiếu ảnh B2 thì lấy
+    ẢNH THAM CHIẾU ĐẦU TIÊN trong `refs/` (đúng ảnh tab B0 đang hiện) làm Featured Image.
+    Mặc định `"b2"` giữ nguyên luật cũ: thiếu B2 là không đăng.
+    """
     story = stories.load_story(root, sid)
     if story.get('link'):
         raise PublishError(f'{sid}: đã có Link, không xuất bản lại.')
     title = stories.step_text(root, sid, 'b1').strip()
     article = stories.step_text(root, sid, 'b3').strip()
     image = stories.image_of(root, sid)
+    from_b0 = False
+    if image is None and image_source == 'auto':
+        refs = stories.refs_of(root, sid)
+        if refs:
+            image, from_b0 = refs[0], True
     missing = [name for name, value in [('B1 Caption', title), ('B2 Image', image), ('B3 SEO article', article)] if not value]
     if missing:
-        raise PublishError(f'{sid}: thiếu {", ".join(missing)}.')
+        hint = ' (CHƯA có ảnh B2/B0)' if 'B2 Image' in missing else ''
+        raise PublishError(f'{sid}: thiếu {", ".join(missing)}{hint}.')
     if not image.is_file():
         raise PublishError(f'{sid}: không tìm thấy ảnh {image}.')
-    return Materials(sid, title, article, image)
+    return Materials(sid, title, article, image, from_b0)
 
 
 def selectors_path(root: Path) -> Path:
@@ -264,8 +277,8 @@ def _uploaded_image_url(page) -> str:
     }""")
 
 
-def _upload_image(page, sel: dict[str, str], image: Path) -> None:
-    """Upload B2, then verify the *post-upload* DOM, not the old URL selector."""
+def _upload_image(page, sel: dict[str, str], image: Path, label: str = 'B2') -> None:
+    """Upload ảnh Featured Image (B2, hoặc B0 khi bài thiếu B2), then verify the *post-upload* DOM."""
     surface = page.locator('.post-image-upload-surface')
     if surface.count() != 1:
         raise PublishError('Không xác định được vùng Featured Image.')
@@ -279,7 +292,7 @@ def _upload_image(page, sel: dict[str, str], image: Path) -> None:
             _one(page, sel['image_choose'], 'Choose image').click()
         chooser.value.set_files(str(image))
     else:
-        raise PublishError('Không tìm được đúng input upload ảnh B2.')
+        raise PublishError(f'Không tìm được đúng input upload ảnh {label}.')
     try:
         page.wait_for_function("""() => {
             const surface = document.querySelector('.post-image-upload-surface');
@@ -298,7 +311,7 @@ def _upload_image(page, sel: dict[str, str], image: Path) -> None:
         }""", timeout=120000, polling=500)
     except Exception as exc:
         raise PublishError(
-            'Upload ảnh B2 chưa được xác nhận sau 120 giây: cần ảnh xem trước đã tải '
+            f'Upload ảnh {label} chưa được xác nhận sau 120 giây: cần ảnh xem trước đã tải '
             'và ô URL readonly xuất hiện. Kiểm tra HTML thực tế hoặc lỗi tải ảnh.'
         ) from exc
     uploaded_url = _uploaded_image_url(page)
@@ -668,7 +681,8 @@ def reconcile_auto(root: Path, sid: str, *, site: str | None = None, headed: boo
     return url
 
 
-def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False) -> str:
+def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, headed: bool = False,
+              image_source: str = 'b2') -> str:
     """Đăng lại một bài đã có link: giữ link cũ trong history, xóa link hiện tại,
     tạo bài mới trên website và ghi link mới.
 
@@ -692,7 +706,8 @@ def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, 
                          web_publish={'state': 'ready', 'site': site, 'at': time.time(),
                                       'previous_link': old_link, 'republishing': True},
                          web_publish_history=history[-30:])
-    url = publish_one(root, sid, site=site, on_stage=on_stage, headed=headed)
+    url = publish_one(root, sid, site=site, on_stage=on_stage, headed=headed,
+                      image_source=image_source)
     return url
 
 
@@ -720,7 +735,7 @@ def reset_needs_review_for_new_post(root: Path, sid: str, *, site: str) -> None:
 
 
 def publish_one(root: Path, sid: str, *, headed: bool = False, site: str = DEFAULT_SITE,
-                on_stage=None) -> str:
+                on_stage=None, image_source: str = 'b2') -> str:
     """Synchronous, conservative single-post publisher.
 
     Any uncertain save becomes `needs_review` and is blocked on rerun. This
@@ -738,7 +753,7 @@ def publish_one(root: Path, sid: str, *, headed: bool = False, site: str = DEFAU
         # republishing=True được set bởi republish() ngay trước khi gọi publish_one
         if not pub.get('republishing'):
             raise PublishError(f'{sid}: trạng thái xuất bản {pub["state"]}; cần đối soát trước khi thử lại.')
-    item = materials(root, sid)
+    item = materials(root, sid, image_source=image_source)
     sel = load_selectors(root)
     try:
         from playwright.sync_api import sync_playwright
@@ -780,12 +795,14 @@ def publish_one(root: Path, sid: str, *, headed: bool = False, site: str = DEFAU
             stage = 'Nhập Description B3 (TinyMCE)'
             _stage(on_stage, 'Nhập Description B3', 45)
             _fill_editor(page, sel, item.article)
-            stage = 'Upload Featured Image B2'
-            _stage(on_stage, 'Upload ảnh B2', 62)
-            _upload_image(page, sel, item.image)
+            # P50: bài thiếu ảnh B2 có thể đăng bằng ảnh B0 — nhãn nói đúng nguồn đang dùng.
+            img_label = 'B0' if item.from_b0 else 'B2'
+            stage = f'Upload Featured Image {img_label}'
+            _stage(on_stage, f'Upload ảnh {img_label}', 62)
+            _upload_image(page, sel, item.image, label=img_label)
             uploaded_image_url = _uploaded_image_url(page)
             if not uploaded_image_url:
-                raise PublishError('Ảnh B2 chưa được lưu vào form; không Save.')
+                raise PublishError(f'Ảnh {img_label} chưa được lưu vào form; không Save.')
             stage = 'Bật Published'
             _stage(on_stage, 'Bật Published', 72)
             _publish_checkbox(page, sel)
