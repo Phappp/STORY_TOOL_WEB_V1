@@ -727,13 +727,17 @@ def display_states(root: Path, sid: str, now: float | None = None, story: dict |
     return {step: (QUEUED if state == stories.PENDING else state) for step, state in states.items()}
 
 
-def b0_state(root: Path, sid: str, now: float | None = None, story: dict | None = None) -> str:
+def b0_state(root: Path, sid: str, now: float | None = None, story: dict | None = None,
+             refs: list | None = None) -> str:
     """B0 có state riêng trong story.json — không đi qua step_states vì nó không phải bước AI.
 
     P26d: màu ô B0 suy từ FILE chứ không tin chữ trong story.json — đủ caption (`input.txt`
     không rỗng) VÀ ảnh tham chiếu (`refs/` có file) thì xanh lá; thiếu một trong hai thì vàng.
     Nhờ vậy bài đủ cả hai mà story.json còn ghi 'pending' (import, nhập tay, state cũ) cũng lên
     xanh, và bài mất file mới vàng ngay. 'running'/ERROR/STALE vẫn giữ nghĩa riêng.
+
+    P51: `refs` cho phép người gọi đưa danh sách ảnh B0 đã đọc sẵn (rows_for đọc một lần rồi dùng
+    cho cả ô B0 lẫn lựa chọn nguồn ảnh) — khỏi quét lại `refs/` lần thứ hai cho từng bài.
     """
     story = story if story is not None else stories.load_story(root, sid)
     block = story.get("b0") or {}
@@ -742,7 +746,7 @@ def b0_state(root: Path, sid: str, now: float | None = None, story: dict | None 
         return STALE
     if state in (stories.PENDING, stories.DONE, stories.MISSING):
         has_caption = bool(stories.input_text(root, sid).strip())
-        has_refs = bool(stories.refs_of(root, sid))
+        has_refs = bool(refs) if refs is not None else bool(stories.refs_of(root, sid))
         return stories.DONE if (has_caption and has_refs) else stories.MISSING
     return state
 

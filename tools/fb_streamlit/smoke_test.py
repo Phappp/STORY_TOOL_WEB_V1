@@ -1,4 +1,5 @@
 import base64
+import os
 import zipfile
 import inspect
 import json
@@ -18,6 +19,11 @@ import db
 import images
 
 FAILS = []
+
+# AppTest mặc định chờ 30 s. Trên Windows (có AV quét) một lượt vẽ trang Grid — component + fragment
+# `run_every` — có lúc mất 30–60 s, nên suite chết oan ở `at4.run()` dù code không sai. Nới bằng biến
+# môi trường thay vì sửa từng chỗ: `FB_SMOKE_APPTEST_TIMEOUT=120 python smoke_test.py`.
+APP_TIMEOUT = int(os.environ.get("FB_SMOKE_APPTEST_TIMEOUT") or 30)
 
 
 def check(label, cond):
@@ -1518,7 +1524,7 @@ check("workspace tạm được chọn làm current", stories.current() == smoke
 fbgrid.RUNNER.claim = claim_one
 
 # --- AppTest: each page renders without exception ---
-at = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30).run()
+at = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT).run()
 check("page 'Tạo bài' runs", not at.exception)
 check("B2 mode radio has Tạo ảnh/Tìm kiếm", any({"Tạo ảnh", "Tìm kiếm"} <= set(r.options or []) for r in at.radio))
 check("B2 free-text prompt removed", not any(w.key == "imggen_prompt" for w in at.text_area))
@@ -1541,7 +1547,7 @@ if b0_url is not None:
 
 # B0 apply: caption vào Input, ảnh chỉ staging làm reference
 seed_ref = str(Path(__file__).parent / "requirements.txt")
-at_b0 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_b0 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_b0.session_state["fb_import"] = {
     "caption": "Caption bài FB",
     "images": [{"url": "https://lookaside.fbsbx.com/x.jpg", "thumb": "https://lookaside.fbsbx.com/x.jpg", "alt": "a", "source": "fb_og_image", "local": seed_ref}],
@@ -1560,7 +1566,7 @@ if apply_btn is not None:
     check("B0 ref shown inside B2", any("tham chiếu" in (m.value or "") for m in at_b0.markdown))
     check("B0 ref removable", any("Bỏ tham chiếu" in b.label for b in at_b0.button))
 
-at2 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at2 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at2.run()
 check("sidebar nav: Grid thay trang Lịch sử", set(at2.sidebar.radio[0].options) == {"Tạo bài", "Grid", "Cấu hình"})
 at2.sidebar.radio[0].set_value("Cấu hình").run()
@@ -1573,7 +1579,7 @@ check("tab Workspace có form đường dẫn + danh sách story",
       and any("story trong workspace hiện tại" in (m.value or "") for m in at2.markdown))
 check("Cấu hình shows data home", any("fb_tool.db" in (c.value or "") for c in at2.caption))
 
-at4 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at4 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at4.session_state["nav_page"] = "Grid"
 at4.run()
 check("page Grid runs (chế độ component mặc định)", not at4.exception and any("Grid story" in (h.value or "") for h in at4.subheader))
@@ -1606,7 +1612,7 @@ check("P37d ô tải file B4 (widget native B4_FILE_KEY) không còn ở trang G
 grid_sid = stories.create_story(smoke_root, "Grid smoke", input_text="")["id"]
 posted_sid = stories.create_story(smoke_root, "Grid posted", input_text="")["id"]
 
-at_gn = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_gn = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_gn.session_state["nav_page"] = "Grid"
 at_gn.session_state["grid_mode"] = fbgrid.MODE_NATIVE
 at_gn.session_state["native_pick"] = grid_sid
@@ -1633,7 +1639,7 @@ if btn_back is not None:
     check("nút ↩ Về Grid (component) đổi kiểu hiển thị sang lưới có nút bấm",
           not at_gn.exception and at_gn.session_state.get("grid_mode") == fbgrid.MODE_COMPONENT)
 
-at_gc = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_gc = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_gc.session_state["nav_page"] = "Grid"
 at_gc.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 at_gc.session_state[fbgrid.KEY] = {"event_id": "evt-smoke-1", "source": "mark_posted", "id": posted_sid}
@@ -1658,7 +1664,7 @@ real_component = fbgrid.component
 cap = {}  # props thật sự gửi sang component — response chỉ được giao ĐÚNG MỘT lần rồi xóa
 fbgrid.component = lambda: (lambda **kw: cap.update(kw))
 
-at_cp = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_cp = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_cp.session_state["nav_page"] = "Grid"
 at_cp.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 at_cp.session_state[fbgrid.KEY] = {"event_id": "evt-copy-1", "source": "copy_request", "id": copy_sid,
@@ -1683,7 +1689,7 @@ at_cp.run()
 check("Grid copy: response không sinh thêm việc ở rerun sau",
       not at_cp.exception and len(at_cp.session_state.get("grid_log", [])) == 1)
 
-at_cn = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_cn = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_cn.session_state["nav_page"] = "Grid"
 at_cn.session_state["grid_mode"] = fbgrid.MODE_NATIVE
 at_cn.session_state["native_pick"] = copy_sid
@@ -1694,7 +1700,7 @@ check("Grid native: khối copy hiện đủ 4 nội dung, Link trống ghi rõ"
       and codes.count("(trống)") == 2)
 
 # --- P2e AppTest (P21h: nút tự làm mới là NÚT TRONG LƯỚI, không còn widget native) + batch inline ---
-at_tg = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_tg = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_tg.session_state["nav_page"] = "Grid"
 at_tg.run()
 check("P21h trang Grid không còn widget toggle nào nữa — lưới nhận trạng thái qua args, mặc định tắt",
@@ -1715,7 +1721,7 @@ check("P21h đổi nhịp đọc KHÔNG phải cớ quét lại 150 folder: auto
       "auto_refresh" in fbgrid.READ_SOURCES)
 
 batch_sids = [stories.create_story(smoke_root, f"Batch UI {i}")["id"] for i in range(ga.MAX_BATCH + 1)]
-at_bc = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_bc = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_bc.session_state["nav_page"] = "Grid"
 at_bc.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 at_bc.session_state[fbgrid.KEY] = {"event_id": "evt-batch-1", "source": "batch_run", "ids": batch_sids}
@@ -1746,7 +1752,7 @@ check("event batch cũ không chạy lại ở rerun sau",
 
 # --- P6c AppTest: phanh luồng nền ngay trên grid (dừng -> hàng đợi giữ nguyên, chạy tiếp -> làm tiếp) ---
 fbgrid.RUNNER.pause()
-at_pb = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_pb = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_pb.session_state["nav_page"] = "Grid"
 at_pb.session_state["grid_mode"] = fbgrid.MODE_NATIVE
 at_pb.session_state["native_pick"] = batch_sids[0]
@@ -1780,7 +1786,7 @@ check("end_inline trả chỗ để luồng nền nhận lại bài đó", fbgri
 
 # --- P3b AppTest: hàng đợi + Link trên grid — từ P6e mọi thao tác đi qua lưới component, bảng native chỉ đọc ---
 q_sid = stories.create_story(smoke_root, "Bài chờ hàng đợi", input_text="nội dung chờ")["id"]
-at_gq = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_gq = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_gq.session_state["nav_page"] = "Grid"
 at_gq.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 at_gq.run()
@@ -1805,7 +1811,7 @@ check("event queue_remove -> hết queued, grid báo hàng đợi bỏ bài đó
 
 err_grid_sid = stories.create_story(smoke_root, "Bài lỗi trên grid")["id"]
 stories.set_step_state(smoke_root, err_grid_sid, "b1", stories.ERROR, detail="provider trả lỗi")
-at_ge = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_ge = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_ge.session_state["nav_page"] = "Grid"
 at_ge.session_state["grid_mode"] = fbgrid.MODE_NATIVE  # bảng đọc thuần vẫn là chỗ in dòng tổng kết + khối 🩺
 at_ge.session_state["native_pick"] = err_grid_sid
@@ -1821,7 +1827,7 @@ check("nút ⚠ trong lưới gửi queue_add_errors -> bài lỗi có cờ queu
       and any("1 bài lỗi" in line for line in at_ge.session_state.get("grid_log", [])))
 stories.update_story(smoke_root, err_grid_sid, queued=False)
 
-at_gf = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_gf = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_gf.session_state["nav_page"] = "Grid"
 at_gf.session_state["grid_mode"] = fbgrid.MODE_NATIVE
 at_gf.session_state["grid_filter"] = "Xong"
@@ -1830,7 +1836,7 @@ check("lọc 'Xong' khi chưa có bài xong: grid nói rõ che hết, không v�
       not at_gf.exception and any("chưa có story nào" in (i.value or "") for i in at_gf.info)
       and any("Lọc “Xong”: 0/" in (c.value or "") for c in at_gf.caption))
 
-at_gu = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_gu = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_gu.session_state["nav_page"] = "Grid"
 at_gu.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 at_gu.session_state[fbgrid.KEY] = {"event_id": "evt-queue-1", "source": "queue_add", "id": q_sid}
@@ -1876,7 +1882,7 @@ check("Grid component: request ảnh cho bài chưa có ảnh -> modal nhận fi
 
 captured = {}
 fbgrid.component = lambda: (lambda **kw: captured.update(kw))
-at_gp = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_gp = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_gp.session_state["nav_page"] = "Grid"
 at_gp.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 at_gp.run()
@@ -1896,7 +1902,7 @@ check("mỗi dòng component nhận có 'nguồn' để vẽ cột nguồn",
 pnames = sorted({str(x["name"]) for x in db.list_providers(db.connect())})
 captured.clear()
 fbgrid.component = lambda: (lambda **kw: captured.update(kw))
-at_pb = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_pb = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_pb.session_state["nav_page"] = "Grid"
 at_pb.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 at_pb.run()
@@ -2168,7 +2174,7 @@ images.download_ref = real_download
 fbgrid.component = real_component
 
 # --- AppTest: B3 format selector + copy block ---
-at_fmt = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_fmt = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_fmt.session_state["seo_draft"] = "## Tiêu đề **nhấn**\n\nNội dung bài SEO."
 at_fmt.run()
 check("B3 runs with seo text", not at_fmt.exception)
@@ -2188,7 +2194,7 @@ if fmt_radio is not None:
     check("B3 unicode mode changes copy block", any("━━━" in (c.value or "") for c in at_fmt.code))
 
 # --- AppTest: add provider through the form widget ---
-at5 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at5 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at5.run()
 at5.sidebar.radio[0].set_value("Cấu hình").run()
 next(w for w in at5.text_input if w.label == "Tên *").set_value("FormTest")
@@ -2196,7 +2202,7 @@ next(b for b in at5.button if b.label == "Thêm provider").click().run()
 check("form provider persisted", any(x["name"] == "FormTest" for x in db.list_providers(db.connect())))
 
 # --- P1 AppTest: các nút Lưu ghi file vào folder story ---
-at_save = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_save = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_save.session_state["details_field"] = "Chủ đề test P1 smoke"
 at_save.session_state["caption_draft"] = "CAPTION SMOKE P1"
 at_save.run()
@@ -2229,7 +2235,7 @@ if btn_cap is not None:
 
 # --- P1 AppTest: chưa chọn workspace thì báo rõ, không crash ---
 stories._recents_path = lambda: smoke_ws / "no-workspace.json"
-at_now = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_now = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_now.run()
 check("Tạo bài báo chưa chọn workspace", not at_now.exception and any("workspace" in (w.value or "") for w in at_now.warning))
 stories._recents_path = lambda: smoke_ws / "workspaces.json"
@@ -2699,7 +2705,7 @@ check("P18a bấm tab là việc XEM: modal_request đứng trong READ_SOURCES -
 # để JS gắn note đúng ô — nếu không tab đó hiện "đang đọc" tới hết phiên.
 _p18_ws0 = stories.current()
 cap.clear()
-at_p18 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_p18 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_p18.session_state["nav_page"] = "Grid"
 at_p18.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 _p18_media0, fbgrid.media_url = fbgrid.media_url, lambda path, sid: "/media/p18.png"
@@ -3165,7 +3171,7 @@ class _BusyRunner:
 
 
 fbgrid.rows_for = _counting_rows_for
-at_p8 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+at_p8 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at_p8.session_state["nav_page"] = "Grid"
 at_p8.session_state["grid_mode"] = fbgrid.MODE_COMPONENT
 at_p8.session_state["grid_refresh"] = False  # tắt tự làm mới: không ai được tự đọc folder
@@ -3342,7 +3348,7 @@ if len(p9_plist) >= 2:
     ga.set_pref_preset(p8_root, p11_b)
 
     # trang Tạo bài DÙNG CHUNG một key: một ô, một ý nghĩa, một sự thật
-    at_p9 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+    at_p9 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
     at_p9.session_state["nav_page"] = "Tạo bài"
     at_p9.session_state["story_selector"] = f"{p8_show_sid} · Bài tick rẻ"
     at_p9.run()
@@ -3357,7 +3363,7 @@ if len(p9_plist) >= 2:
     check("P11 đổi preset ngay trên trang Tạo bài = đổi cho cả workspace (cùng prefs key với đầu Grid)",
           not at_p9.exception and ga.pref_preset(p8_root) == p11_a
           and ga.preset_for(ga.build_ctx(p8_conn, p8_root), {"preset_id": p11_b}) == _p11presets[p11_a])
-    at_p9d = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+    at_p9d = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
     at_p9d.session_state["nav_page"] = "Tạo bài"
     at_p9d.session_state["story_selector"] = f"{p8_show_sid} · Bài tick rẻ"
     at_p9d.run()
@@ -3368,7 +3374,7 @@ if len(p9_plist) >= 2:
     # workspace khác chưa chọn gì: không chép preset của nơi khác, trang nói rõ bài này theo preset_id của nó
     ga.set_pref_preset(p8_root, None)
     p11_root_b = stories.set_current(stories.validate_root(p8_ws / "ws_b"))
-    at_p9e = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=30)
+    at_p9e = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
     at_p9e.session_state["nav_page"] = "Tạo bài"
     at_p9e.run()
     check("P11 sang workspace khác chưa chọn preset chung: prefs nơi cũ nguyên vẹn, trang nói rõ bài này theo preset_id",
@@ -3947,32 +3953,32 @@ stories.set_current(stories.validate_root(_p21b_box / "ws"))
 _p21b_app = str(Path(__file__).resolve().parent / "app.py")
 _p21b_src = (Path(__file__).resolve().parent / "app.py").read_text(encoding="utf-8")
 try:
-    _p21b_base = AppTest.from_file(_p21b_app, default_timeout=30).run()
+    _p21b_base = AppTest.from_file(_p21b_app, default_timeout=APP_TIMEOUT).run()
     check("P21b mọi lượt vẽ đều ghi trang đang xem vào URL — F5 mới có thứ mà đọc lại",
           not _p21b_base.exception and _p21b_base.query_params.get("page") == "Tạo bài")
-    _p21b_grid = AppTest.from_file(_p21b_app, default_timeout=30)
+    _p21b_grid = AppTest.from_file(_p21b_app, default_timeout=APP_TIMEOUT)
     _p21b_grid.query_params = {"page": "Grid"}  # giả định anh bấm F5 khi URL là ?page=Grid
     _p21b_grid.run()
     check("P21b F5 ở ?page=Grid vào THẲNG Grid, không về 'Tạo bài' (radio + nội dung trang cùng nói vậy)",
           not _p21b_grid.exception and _p21b_grid.sidebar.radio[0].value == "Grid"
           and any("Grid story" in (h.value or "") for h in _p21b_grid.subheader))
-    _p21b_vn = AppTest.from_file(_p21b_app, default_timeout=30)
+    _p21b_vn = AppTest.from_file(_p21b_app, default_timeout=APP_TIMEOUT)
     _p21b_vn.query_params = {"page": "Cấu hình"}  # tên trang có dấu — phải sống sót encode/decode
     _p21b_vn.run()
     check("P21b tên trang TIẾNG VIỆT qua URL không gãy — ?page=Cấu hình vẫn đúng trang",
           not _p21b_vn.exception and _p21b_vn.sidebar.radio[0].value == "Cấu hình"
           and _p21b_vn.query_params.get("page") == "Cấu hình")
-    _p21b_bogus = AppTest.from_file(_p21b_app, default_timeout=30)
+    _p21b_bogus = AppTest.from_file(_p21b_app, default_timeout=APP_TIMEOUT)
     _p21b_bogus.query_params = {"page": "Xóa Workspace Và Chạy Bài"}  # URL cũ/đánh tay/món đã đổi tên
     _p21b_bogus.run()
     check("P21b URL lạ KHÔNG làm sập app cũng không chọn bừa trang — về mặc định, vẽ bình thường",
           not _p21b_bogus.exception and _p21b_bogus.sidebar.radio[0].value == "Tạo bài")
-    _p21b_live = AppTest.from_file(_p21b_app, default_timeout=30).run()
+    _p21b_live = AppTest.from_file(_p21b_app, default_timeout=APP_TIMEOUT).run()
     _p21b_live.sidebar.radio[0].set_value("Cấu hình").run()
     check("P21b phiên ĐANG sống tự quyết: đổi trang trong phiên thì URL đi theo, URL cũ không kéo về",
           _p21b_live.sidebar.radio[0].value == "Cấu hình"
           and _p21b_live.query_params.get("page") == "Cấu hình")
-    _p21b_nav = AppTest.from_file(_p21b_app, default_timeout=30)
+    _p21b_nav = AppTest.from_file(_p21b_app, default_timeout=APP_TIMEOUT)
     _p21b_nav.query_params = {"page": "Grid"}
     _p21b_nav.session_state["pending_nav"] = "Cấu hình"  # ✎ "mở trong Tạo bài" của lưới
     _p21b_nav.run()
@@ -4915,7 +4921,7 @@ _p18f_pid = next(x["id"] for x in db.list_providers(conn) if x["name"] == "P18fC
 _p18f_real_usage = prov.codex_usage
 prov.codex_usage = lambda timeout=0, home=None: _u18f
 try:
-    at_p18f = AppTest.from_file(str(Path(__file__).resolve().parent / "app.py"), default_timeout=30)
+    at_p18f = AppTest.from_file(str(Path(__file__).resolve().parent / "app.py"), default_timeout=APP_TIMEOUT)
     at_p18f.run()
     at_p18f.sidebar.radio[0].set_value("Cấu hình").run()
     next(w for w in at_p18f.selectbox if w.key == "provider_manage").set_value(_p18f_pid).run()
@@ -7515,6 +7521,63 @@ finally:
     stories._recents_path = _p50_rec
     shutil.rmtree(_p50_box, ignore_errors=True)
 # --- hết P50 ---
+
+
+# --- P51: "đánh dấu đã đăng" phải TỨC THÌ — vá status + đổi pill ngay, không quét lại cả workspace ---
+_p51_box = Path(tempfile.mkdtemp(prefix="fbsmoke_p51_"))
+_p51_dd, _p51_rec = paths.data_dir, stories._recents_path
+paths.data_dir = lambda: _p51_box / "DATA"
+stories._recents_path = lambda: _p51_box / "workspaces.json"
+try:
+    _p51_root = stories.set_current(stories.validate_root(_p51_box / "ws_p51"))
+    _p51_ctx = ga.Ctx(root=_p51_root, providers={}, presets={}, defaults={})
+    _p51_ids = [stories.create_story(_p51_root, topic=f"S{i}")["id"] for i in range(3)]
+    for _s in _p51_ids[:2]:
+        stories.update_story(_p51_root, _s, queued=True)
+
+    _p51_rows = fbgrid.rows_for(_p51_ctx)
+    check("P51 `patch_marked_posted` vá status vào bản đọc đang giữ (không đụng cột khác) khi ĐỦ id",
+          fbgrid.patch_marked_posted(_p51_rows, _p51_ids[:2]) is True
+          and [r["status"] for r in _p51_rows] == ["posted", "posted", "draft"]
+          and all(r["queued"] for r in _p51_rows[:2]))
+    check("P51 id lạ/danh sách rỗng -> trả False để người gọi quét lại như cũ (không vá mù)",
+          fbgrid.patch_marked_posted(_p51_rows, ["story_999"]) is False
+          and fbgrid.patch_marked_posted(_p51_rows, []) is False)
+
+    _p51_out = ga.apply_event(_p51_ctx, {"source": "mark_posted_queue"})
+    check("P51 mark_posted_queue vẫn ghi story.json như cũ và trả đúng danh sách id đã sửa",
+          _p51_out.touched == _p51_ids[:2]
+          and all(stories.load_story(_p51_root, _s).get("status") == "posted" for _s in _p51_ids[:2])
+          and stories.load_story(_p51_root, _p51_ids[2]).get("status") != "posted")
+
+    _p51_gd = (Path(__file__).resolve().parent / "grid.py").read_text(encoding="utf-8")
+    _p51_fe = (Path(__file__).resolve().parent / "grid_frontend" / "index.html").read_text(encoding="utf-8")
+    _p51_st = (Path(__file__).resolve().parent / "stories.py").read_text(encoding="utf-8")
+    check("P51 grid: hai event mark_posted* đi đường VÁ (`PATCH_SOURCES` + `patch_marked_posted`) khi lưới "
+          "đang nhàn; có việc nền thì vẫn quét thật",
+          'PATCH_SOURCES = {"mark_posted", "mark_posted_queue"}' in _p51_gd
+          and "def patch_marked_posted(all_rows: list[dict], ids) -> bool:" in _p51_gd
+          and 'str((event or {}).get("source") or "") in PATCH_SOURCES' in _p51_gd
+          and 'not snap["busy"] and not snap.get("paused")' in _p51_gd
+          and "if not patched and scan_needed(snap, event, cached, was_busy):" in _p51_gd)
+    check("P51 frontend: pill đổi NGAY (`optimisticPosted`) cho cả nút ✓ hàng đợi lẫn menu ⋮, và repaint "
+          "cục bộ không làm nút ảnh B0 tự tắt",
+          "function optimisticPosted(ids)" in _p51_fe
+          and "optimisticPosted(ids);  // P51" in _p51_fe
+          and "optimisticPosted([row.id]);" in _p51_fe
+          and "b0_fallback: b0FallbackOn()" in _p51_fe)
+    check("P51 tốc độ quét: `story_dir` nhớ đường dẫn workspace đã resolve (chỉ nhớ path, vẫn kiểm tra "
+          "symlink/is_dir trên đĩa), `b0_state` nhận `refs` đọc sẵn để khỏi quét `refs/` hai lần",
+          "def _root_path(root: Path) -> Path:" in _p51_st
+          and "root = _root_path(Path(root))" in _p51_st
+          and "refs: list | None = None" in
+          (Path(__file__).resolve().parent / "grid_actions.py").read_text(encoding="utf-8")
+          and "ga.b0_state(ctx.root, sid, story=story, refs=b0refs)" in _p51_gd)
+finally:
+    paths.data_dir = _p51_dd
+    stories._recents_path = _p51_rec
+    shutil.rmtree(_p51_box, ignore_errors=True)
+# --- hết P51 ---
 
 
 # --- P26c: modal B4 chọn RIÊNG file tiếng + giây cho TỪNG bài (nút "🎧 Chọn file + giây") ---

@@ -44,6 +44,9 @@ READ_SOURCES = {"copy_request", "content_request", "image_request", "b0_request"
                 # sau từng mẩu (656–932 ms/lần, đo P8iii) còn chậm hơn chính cú tải. Lượt cuối tự xin
                 # quét lại qua `grid_video_scan`.
                 "video_chunk", "video_abort"}
+# P51: đánh dấu "đã đăng" CHỈ đổi `status` trong story.json — mọi cột khác của hàng giữ nguyên,
+# nên vá thẳng bản đọc đang có thay vì quét lại 150-170 folder (2,5-4 s) chỉ để đổi một chữ.
+PATCH_SOURCES = {"mark_posted", "mark_posted_queue"}
 IO_SOURCES = {"import_read", "import_detail", "import_commit", "b0_retry", "export_request",
               "ref_url_scan", "refusal_scan"}  # mọi việc của modal Import/Export (P23c + P33a)
 VIDEO_SOURCES = {"video_chunk", "video_abort"}  # tải video trong modal B4 — buffer nằm ở session
@@ -453,10 +456,11 @@ def rows_for(ctx: ga.Ctx) -> list[dict]:
         detail["b0"] = str((story.get("b0") or {}).get("detail") or "")
         # P26d: ô B0 suy từ file chứ không tin chữ 'done' trong story.json — vàng thì ghi thẳng
         # LÝ DO vào ghi chú để thẻ hover và modal không phải đoán.
-        b0st = ga.b0_state(ctx.root, sid, story=story)
         # P45a: danh sách ảnh B0 đọc MỘT lần — dùng cho ghi chú B0 (khi vàng) và cho lựa chọn
         # nguồn ảnh trong ô ghép của modal B4 (ảnh đầu tiên là ảnh sẽ vào video).
+        # P51: đọc TRƯỚC rồi đưa vào b0_state — trước đây `refs/` bị quét hai lần cho mỗi bài.
         b0refs = stories.refs_of(ctx.root, sid)
+        b0st = ga.b0_state(ctx.root, sid, story=story, refs=b0refs)
         if b0st == stories.MISSING:
             has_cap = bool(stories.input_text(ctx.root, sid).strip())
             has_refs = bool(b0refs)
@@ -1204,6 +1208,24 @@ def mark_flow(rows: list[dict], snap: dict, root=None) -> list[dict]:
     return rows
 
 
+def patch_marked_posted(all_rows: list[dict], ids) -> bool:
+    """P51: vá `status = "posted"` vào bản đọc đang giữ, KHÔNG đọc lại folder.
+
+    Chỉ dùng cho hai event `mark_posted*` vì chúng chỉ ghi đúng một trường `status` (hàng đợi,
+    màu ô, link, ảnh… không đổi). Trả False khi có id không nằm trong bản đọc (bài mới thêm,
+    workspace vừa đổi) — lúc đó người gọi phải quét lại như cũ.
+    """
+    want = {str(i) for i in (ids or []) if i}
+    if not want:
+        return False
+    seen = 0
+    for row in all_rows:
+        if str(row.get("id")) in want:
+            row["status"] = "posted"
+            seen += 1
+    return seen == len(want)
+
+
 def scan_needed(snap: dict, event, payload, was_busy: bool) -> bool:
     """Tick nào thật sự phải đọc lại folder story.
 
@@ -1254,7 +1276,17 @@ def _body(ctx: ga.Ctx) -> None:
     news_was_busy = bool(st.session_state.get("grid_news_busy"))
     if news_job["busy"] or news_was_busy:
         cached = None  # runner News đang ghi story.json: phải đọc lại để kịp thấy done/lỗi/needs_review
-    if scan_needed(snap, event, cached, was_busy):
+    # P51: mark_posted* chỉ đổi `status` -> vá bản đọc đang có, khỏi quét lại cả workspace.
+    # Chỉ làm khi lưới đang nhàn (có việc nền thì bản đọc cũ đã cũ ở các cột khác, phải quét thật).
+    patched = False
+    if (cached is not None and str((event or {}).get("source") or "") in PATCH_SOURCES
+            and not snap["busy"] and not snap.get("paused")
+            and not (was_busy and not snap["busy"])):
+        if patch_marked_posted(cached["all_rows"], (outcome.touched if outcome is not None else None) or []):
+            cached = {"run": app_run, "at": time.monotonic(), "all_rows": cached["all_rows"]}
+            st.session_state[PAYLOAD_KEY] = cached
+            patched = True
+    if not patched and scan_needed(snap, event, cached, was_busy):
         cached = {"run": app_run, "at": time.monotonic(), "all_rows": rows_for(ctx)}
         st.session_state[PAYLOAD_KEY] = cached
     st.session_state["grid_news_busy"] = news_job["busy"]

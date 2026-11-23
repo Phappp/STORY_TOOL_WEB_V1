@@ -2603,12 +2603,29 @@ function queueCell(row) {
 
 function shortUrl(raw) { return String(raw || "").replace(/^https?:\/\//, "").replace(/\/$/, ""); }
 
+// P51: đánh dấu "đã đăng" phải THẤY NGAY. Server chỉ ghi một trường `status`, nhưng lượt vẽ lại
+// phải quét 150–170 folder (2,5–4 s) mới trả payload mới. Đổi thẳng pill của các dòng đang thấy rồi
+// mới gửi event: cú bấm có kết quả tức thì, payload thật về sau chỉ xác nhận lại đúng chữ đó.
+function optimisticPosted(ids) {
+  const want = new Set((ids || []).map(String));
+  if (!want.size) return 0;
+  let changed = 0;
+  MODEL.rows = rows().map(r => {
+    if (!want.has(String(r.id)) || String(r.status || "") === "posted") return r;
+    changed += 1;
+    return Object.assign({}, r, { status: "posted" });
+  });
+  if (changed) repaint();
+  return changed;
+}
+
 function repaint() {
   // Vẽ lại theo trạng thái cục bộ (mở modal, đổi tab, thu/mở rộng, sửa link, tìm kiếm): payload giữ
   // nguyên nên phải ép render, nếu không chữ ký ở trên sẽ bỏ qua.
   render({ rows: MODEL.rows, workspace: MODEL.workspace, image_max: MODEL.image_max,
            video_max: MODEL.video_max,
            auto_refresh: refreshOn(), refresh_seconds: MODEL.refresh_seconds,  // P21h: repaint giữ nguyên trạng thái thật của nút
+           b0_fallback: b0FallbackOn(),  // P50: repaint cục bộ không được làm nút ảnh B0 tự tắt
            copy_response: MODEL.copy_response, summary: MODEL.summary, queue_ids: MODEL.queue_ids,
            error_ids: MODEL.error_ids, providers: MODEL.providers, defaults: MODEL.defaults, cols: MODEL.cols,
            io: MODEL.io, io_response: {}, video_response: {},  // response đã nạp rồi: vẽ lại cục bộ không được nạp lại lần hai
@@ -2709,7 +2726,10 @@ function rowMenu(anchor, row) {
     return it;
   };
   add("external", "Mở bài này ở trang Tạo bài", () => send({ source: "open", id: row.id }));
-  add("check", "Đánh dấu đã đăng", () => send({ source: "mark_posted", id: row.id }));
+  add("check", "Đánh dấu đã đăng", () => {
+    optimisticPosted([row.id]);  // P51: đổi pill ngay, chờ server ghi file
+    send({ source: "mark_posted", id: row.id });
+  });
   add("plus", "Đưa vào / ra hàng đợi", () => send({ source: row.queued ? "queue_remove" : "queue_add", id: row.id }));
   // tự xử lý click: add() đóng menu ngay nên không arm được
   const danger = menuItem("trash", "Dời folder vào .trash", null, "danger", true);
@@ -4754,15 +4774,18 @@ function queueButton() {
 
 function queueMarkPostedButton() {
   // P41f: đánh dấu TẤT CẢ bài trong hàng đợi = posted một lần — icon check, có loading
+  // P51: pill đổi NGAY trong lúc chờ server (optimisticPosted) — không còn cảm giác "bấm rồi đợi".
   const title = "Đánh dấu TẤT CẢ bài đang có cờ queued là 'Đã đăng' (status = posted) — không thể hoàn tác, dùng cẩn thận.";
   const b = iconButton("check", title, () => {
     if (b.dataset.loading === "1") return; // đang loading
-    const count = queueIds().length;
+    const ids = queueIds();
+    const count = ids.length;
     if (!count) return;
     if (!confirm("Đánh dấu TẤT CẢ " + count + " bài trong hàng đợi = posted?\nHành động này không thể hoàn tác.")) return;
+    optimisticPosted(ids);  // P51: đổi ngay trên lưới, khỏi đợi lượt quét lại folder
     b.dataset.loading = "1";
     b.classList.add("loading");
-    b.title = "Đang xử lý...";
+    b.title = "Đã đánh dấu " + count + " bài = posted — server đang ghi file…";
     send({ source: "mark_posted_queue" });
   }, "qmp");
   b.id = "queuemarkposted";

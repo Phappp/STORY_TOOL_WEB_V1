@@ -153,9 +153,28 @@ def safe_id(sid: str) -> str:
     return sid
 
 
+_ROOT_RESOLVED: dict[str, Path] = {}  # P51: workspace -> đường dẫn đã resolve
+
+
+def _root_path(root: Path) -> Path:
+    """`Path(root).resolve()` tốn ~0,3 ms trên Windows, mà một tick lưới gọi `story_dir` hơn 1000 lần.
+
+    Workspace không đổi đường dẫn trong một phiên, nên nhớ kết quả theo chuỗi — chỉ nhớ ĐƯỜNG DẪN
+    đã resolve, mọi kiểm tra thật (`is_symlink`, `is_dir`) vẫn chạy trên đĩa mỗi lần.
+    """
+    key = str(root)
+    hit = _ROOT_RESOLVED.get(key)
+    if hit is None:
+        hit = Path(root).resolve()
+        if len(_ROOT_RESOLVED) >= 32:  # nhiều workspace mở trong một phiên: dựng lại từ đầu
+            _ROOT_RESOLVED.clear()
+        _ROOT_RESOLVED[key] = hit
+    return hit
+
+
 def story_dir(root: Path, sid: str) -> Path:
     sid = safe_id(sid)
-    root = Path(root).resolve()
+    root = _root_path(Path(root))
     raw = root / sid
     if raw.is_symlink():
         raise WorkspaceError(f"Story là symlink, bỏ qua: {sid}")
