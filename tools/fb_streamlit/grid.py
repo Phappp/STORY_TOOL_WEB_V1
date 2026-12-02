@@ -20,6 +20,18 @@ import providers as prov
 import stories
 import web_publisher as wp
 
+def _dbg(msg: str) -> None:
+    import os
+    import sys
+    if not os.environ.get("FBGRID_DEBUG"):
+        return
+    try:
+        sys.stderr.write(f"[griddbg {time.strftime('%H:%M:%S')}] {msg}\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
 FRONTEND = Path(__file__).resolve().parent / "grid_frontend"
 COMPONENT_NAME = "fb_story_grid_v1"
 KEY = "fb_story_grid"
@@ -43,7 +55,10 @@ READ_SOURCES = {"copy_request", "content_request", "image_request", "b0_request"
                 # P21c: MỖI MẨU video là một event, mà một mẩu chỉ nằm trong RAM — đọc lại 150 folder
                 # sau từng mẩu (656–932 ms/lần, đo P8iii) còn chậm hơn chính cú tải. Lượt cuối tự xin
                 # quét lại qua `grid_video_scan`.
-                "video_chunk", "video_abort"}
+                "video_chunk", "video_abort",
+                # P52: quét trùng lặp caption chỉ ĐỌC `caption.txt` của mọi bài rồi trả báo cáo —
+                # không file story nào đổi, nên khỏi quét lại cả workspace ngay sau cú bấm.
+                "dup_scan"}
 # P51: đánh dấu "đã đăng" CHỈ đổi `status` trong story.json — mọi cột khác của hàng giữ nguyên,
 # nên vá thẳng bản đọc đang có thay vì quét lại 150-170 folder (2,5-4 s) chỉ để đổi một chữ.
 PATCH_SOURCES = {"mark_posted", "mark_posted_queue"}
@@ -681,6 +696,9 @@ def switch_workspace(ctx: ga.Ctx, path: str) -> ga.Outcome:
         return ga.Outcome(lines=[f"Không mở được workspace `{raw}`: {exc}"])
     # Bản đọc folder đang nhớ là của workspace CŨ: giữ lại là lưới mới hiện bài của workspace cũ.
     st.session_state.pop(PAYLOAD_KEY, None)
+    # P52: báo cáo trùng lặp cũng là chuyện của workspace cũ — bỏ luôn, khỏi hiện % của bài không có ở đây.
+    st.session_state.pop("grid_dup_scan", None)
+    st.session_state.pop("grid_dup_response", None)
     # nav -> _body gọi st.rerun(scope="app"): cả trang (sidebar, thanh trên, Cấu hình) cùng đổi theo.
     return ga.Outcome(lines=[f"Đã mở workspace: {picked}"], nav="workspace")
 
@@ -769,6 +787,21 @@ def _news_payload() -> dict:
     ]}
 
 
+def _dup_meta(scan: dict) -> dict:
+    """P52: phần "đầu trang" của báo cáo trùng lặp — đủ để cột + nút nói báo cáo cũ hay mới.
+
+    `pairs` là TỔNG số cặp ≥ ngưỡng (kể cả cặp bị cắt khỏi danh sách gửi về), `truncated` là phần bị
+    cắt — modal phải nói ra chứ không im lặng bỏ bớt.
+    """
+    if not scan:
+        return {}
+    return {"at": float(scan.get("at") or 0), "seconds": float(scan.get("seconds") or 0),
+            "total": int(scan.get("total") or 0), "with_caption": int(scan.get("with_caption") or 0),
+            "min": int(scan.get("min") or 0), "pairs": int(scan.get("pairs_all") or 0),
+            "groups": len(scan.get("groups") or []), "truncated": int(scan.get("truncated") or 0),
+            "too_short": int(scan.get("too_short") or 0)}
+
+
 def _news_rows(all_rows: list[dict]) -> list[dict]:
     """P41c: hàng đợi ĐẦY ĐỦ cho modal News — kể cả bài đang bị bộ lọc lưới che.
 
@@ -811,10 +844,17 @@ def _collect(out: ga.Outcome, event: dict) -> None:
     if out.io is not None:
         # payload của bảng Import/Export: chữ + số, không có ảnh base64 nên gửi một lần là đủ
         st.session_state["grid_io_response"] = out.io
+        _dbg(f"collect io kind={out.io.get('kind')} name={str(out.io.get('name'))[:30]!r} "
+             f"rows={out.io.get('rows')} sid={id(st.session_state)}")
     if out.video is not None:  # P21c: tiến độ tải video — vài chục byte, cũng đi đúng một lần
         st.session_state["grid_video_response"] = out.video
     if out.news is not None:  # P28a: kết quả đăng báo (modal News) — đi 1 lần như io/video
         st.session_state["grid_news_response"] = out.news
+    if out.dup is not None:
+        # P52: báo cáo trùng lặp caption — chi tiết đi đúng MỘT lần (modal nạp rồi giữ trong JS),
+        # còn bảng `best` (id -> % của bài giống nhất) nằm lại session để cột "trùng" vẽ mỗi tick.
+        st.session_state["grid_dup_response"] = out.dup
+        st.session_state["grid_dup_scan"] = out.dup
     if str(event.get("source") or "") in ("copy_request", "content_request", "image_request", "b0_request",
                                           "modal_request", "translate"):
         # render_component giao response đúng 1 lần rồi xóa; JS latch theo request_id nên không xử lý trùng
@@ -893,7 +933,7 @@ def _io(ctx: ga.Ctx, event: dict) -> ga.Outcome:
                 out.touched = list(out.touched or []) + scan_ids
         else:
             io_result = ga.io_export(ctx, event.get("format"), event.get("ids") or [])
-            # P48: ZIP export lớn (≤500 MB) — ghi file, đăng ký /media/, trả URL tải trực tiếp
+            # P48: ZIP export lớn (≤2 GB) — ghi file, đăng ký /media/, trả URL tải trực tiếp
             if io_result.get("format") == "zip" and io_result.get("zip_path"):
                 zip_path = io_result.pop("zip_path")
                 try:
@@ -1027,9 +1067,16 @@ def render_component(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict], snap: 
         # response chỉ cần đi đúng 1 lần render (lượt ngay sau event đã dựng lại iframe): xong thì xóa,
         # nếu không ảnh base64 vài MB bị gửi lại mọi tick và modal tự xin lại khi cần.
         resp = st.session_state.pop("grid_copy_response", None) or {}
-        io_resp = st.session_state.pop("grid_io_response", None) or {}
+        io_resp = st.session_state.get("grid_io_response", None) or {}
+        _dbg(f"pop io kind={io_resp.get('kind')} name={str(io_resp.get('name'))[:30]!r} "
+             f"rows={io_resp.get('rows')} sid={id(st.session_state)}")
         vid_resp = st.session_state.pop("grid_video_response", None) or {}
         news_resp = st.session_state.pop("grid_news_response", None) or {}
+        # P52: chi tiết trùng lặp đi đúng 1 lần (như io/news); cột "trùng" đọc `dup_best` mỗi tick.
+        dup_resp = st.session_state.pop("grid_dup_response", None) or {}
+        dup_scan = st.session_state.get("grid_dup_scan") or {}
+        if str(dup_scan.get("root") or "") != str(ctx.root):
+            dup_scan = {}  # báo cáo của workspace khác: bỏ, kẻo lưới mới hiện % của bài không có ở đây
         audio_setup = ga.audio_setup(ctx.root)
         component()(rows=rows, workspace=str(ctx.root),
                     # P21h: nút nhịp đọc nằm trong lưới nên lưới phải TỰ NÓI nó đang ở chế độ nào,
@@ -1059,6 +1106,7 @@ def render_component(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict], snap: 
                         # thêm lần nữa mỗi tick); bấm rồi modal nhận số thật từ folder trong response.
                         "b0_todo": len(ga.b0_open_ids(all_rows))},
                     io_response=io_resp,
+                    dup=dup_resp,  # P52: báo cáo chi tiết (cặp + đoạn tô sáng) — đi 1 lần rồi hết
                     video_response=vid_resp,
                     # P26c: modal B4 chọn riêng file tiếng + số giây cho TỪNG bài — danh sách file chỉ là
                     # TÊN (server ghép đường dẫn), giây mặc định của workspace để ô hiện sẵn số thật.
@@ -1069,6 +1117,9 @@ def render_component(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict], snap: 
                     news_response=news_resp,
                     # P41a: tiến trình ĐĂNG THẬT của runner nền — đọc mỗi tick, sống qua repaint
                     news_job=news.RUNNER.snapshot(),
+                    # P52: cột "trùng" — mỗi bài: bài giống nhất + % (bảng nhỏ, đi mỗi tick được)
+                    dup_best=dict(dup_scan.get("best") or {}),
+                    dup_meta=_dup_meta(dup_scan),
                     # P43a: workspace khác đang chạy gì — nút hover trên thanh lưới (chỉ đọc)
                     other_ws=other_workspaces(snap or {}, ctx.root),
                     # P44b: đổi workspace ngay trong lưới (danh sách gần đây, không quét folder)
@@ -1079,6 +1130,7 @@ def render_component(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict], snap: 
                     codex_usage=_codex_usage_payload(),
                     default=None, key=KEY)
     except Exception as exc:  # component hỏng thì tool vẫn phải chạy được
+        _dbg(f"component RAISED {type(exc).__name__}: {exc}")
         st.session_state["grid_component_error"] = f"{type(exc).__name__}: {exc}"
         return False
     return True

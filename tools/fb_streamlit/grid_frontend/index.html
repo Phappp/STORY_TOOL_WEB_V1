@@ -98,6 +98,11 @@
   /* P38a: hàng progress (chữ + spinner khi chưa xong) + banner cảnh báo site trống */
   .newsprog { display:flex; align-items:center; gap:8px; }
   .newsprog .spinner { width:16px; height:16px; border-width:2px; }
+  /* P52b: trạng thái đang tạo export (đặc biệt ZIP lớn) — spinner + chữ */
+  .ioexport-loading { display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:6px;
+    background:var(--running); color:var(--running-t); border:1px solid var(--running-b); font-size:12px; }
+  .ioexport-loading .spinner { width:16px; height:16px; border:2px solid var(--running-b); border-top-color:var(--running-t);
+    border-radius:50%; animation:spin 1s linear infinite; }
   .newswarn { padding:6px 10px; border-radius:6px; background:var(--missing); color:var(--missing-t);
     border:1px solid var(--border); font-size:11px; margin-bottom:6px; }
   /* P41b: modal News rộng hơn + thanh tiến trình tổng + chip lọc + tiến trình từng bài */
@@ -161,6 +166,51 @@
   .nopt { display:inline-flex; align-items:center; gap:6px; font-size:11px; color:var(--muted);
     cursor:pointer; padding:2px 0; }
   .nopt input[type=checkbox] { width:13px; height:13px; accent-color:var(--accent); flex:0 0 auto; }
+  /* P52: cột "trùng" (%) + modal quét trùng lặp caption B1. Bốn mức màu đọc được ngay khi liếc:
+     đỏ ≥90 (gần như trùng hẳn), cam 70-89, vàng 50-69, xám = chưa quét / chưa có caption. */
+  .chip.dup { min-width:46px; font-variant-numeric:tabular-nums; cursor:pointer; }
+  .chip.dup.hi   { background:var(--error);   color:var(--error-t);   border-color:var(--error-b); }
+  .chip.dup.mid  { background:var(--missing); color:var(--missing-t); border-color:var(--missing-b); }
+  .chip.dup.low  { background:#2a2610; color:#d9c46a; border-color:#5c4f18; }
+  .chip.dup.none { background:var(--pending); color:var(--text-3); border-color:var(--pending-b); cursor:default; }
+  .chip.dup.hi:hover, .chip.dup.mid:hover, .chip.dup.low:hover { filter:brightness(1.28); }
+  .dupbtnwrap { position:relative; display:inline-flex; }
+  .dupbtnwrap .dbadge { position:absolute; top:-4px; right:-5px; min-width:14px; height:14px; padding:0 3px;
+    border-radius:999px; background:var(--pending); color:var(--pending-t); border:1px solid var(--pending-b);
+    font-size:9px; line-height:12px; text-align:center; font-weight:700; pointer-events:none; }
+  .dupbtnwrap .dbadge.has { background:var(--missing); color:var(--missing-t); border-color:var(--missing-b); }
+  .modal.dupmodal { width:min(1080px, 100%); }
+  .dupbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 12px;
+    border-bottom:1px solid var(--border); background:var(--header); }
+  .dupbar .dupsum { font-size:11.5px; color:var(--muted); flex:1 1 260px; min-width:0; }
+  .dupbar .dchips { display:flex; gap:4px; }
+  .dchip { font-size:10.5px; padding:2px 8px; border-radius:999px; background:var(--btn);
+    color:var(--muted); border:1px solid var(--border); cursor:pointer; }
+  .dchip.on { background:var(--running); color:var(--running-t); border-color:var(--running-b); }
+  .dupbody { padding:10px 12px; max-height:64vh; overflow:auto; display:flex; flex-direction:column; gap:8px;
+    scrollbar-color:#3b4c63 var(--bg); }
+  .dupsec { font-size:11px; color:var(--text-3); text-transform:uppercase; letter-spacing:.04em; margin-top:2px; }
+  .dupfocus { display:flex; align-items:center; gap:8px; padding:6px 9px; border-radius:6px;
+    background:var(--running); color:var(--running-t); border:1px solid var(--running-b); font-size:11.5px; }
+  .dupgroup { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:6px 8px; border-radius:6px;
+    background:var(--field); border:1px solid var(--border); font-size:12px; }
+  .dupgroup .dgchip { font-size:11px; padding:2px 7px; border-radius:999px; background:var(--btn);
+    color:var(--text); border:1px solid var(--border); cursor:pointer; font-family:ui-monospace,Consolas,monospace; }
+  .dupgroup .dgchip.on { background:var(--running); color:var(--running-t); border-color:var(--running-b); }
+  .duppair { border:1px solid var(--border); border-radius:6px; background:var(--field); }
+  .duppair.open { border-color:var(--accent); }
+  .duppair .dphead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:6px 8px; cursor:pointer; }
+  .duppair .dphead:hover { background:var(--hover); }
+  .duppair .dpid { font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .duppair .dpmeta { font-size:10.5px; color:var(--muted); margin-left:auto; }
+  .dpbody { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:0 8px 8px; }
+  .dupcap { display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .dupcap .dcaphead { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted); }
+  .dupcap .dcapid { font-family:ui-monospace,Consolas,monospace; color:var(--text); }
+  .dctext { font-size:12px; line-height:1.55; white-space:pre-wrap; word-break:break-word;
+    background:var(--bg); border:1px solid var(--border-soft); border-radius:5px; padding:6px 8px;
+    max-height:220px; overflow:auto; }
+  mark.dupm { background:#3f3a12; color:#ffe9a3; border-radius:2px; padding:0 1px; }
   .scroll { max-height:520px; overflow:auto; scrollbar-color:#3b4c63 var(--bg); }
   /* chế độ mở rộng: iframe được xin cao bằng vùng đọc của trang nên fixed = kín cửa sổ */
   .wrap.expanded { position:fixed; inset:0; border-radius:0; z-index:20; display:flex; flex-direction:column; }
@@ -544,6 +594,8 @@ const COLS = [
   { key: "steps", label: "B0 B1 B2 B3 B4", w: 198, min: 192, align: "c" },
   { key: "img", label: "ảnh", w: 48, min: 40, align: "c" },
   { key: "status", label: "status", w: 66, min: 50, align: "c" },
+  // P52: cột "trùng" — % giống nhất với MỘT bài khác (caption B1). Trước lần quét đầu hiện "—".
+  { key: "dup", label: "trùng", w: 58, min: 50, align: "c", tip: "Mức trùng lặp caption B1: % giống nhất với MỘT bài khác trong danh sách. Đỏ ≥90% (gần như trùng hẳn) · cam 70–89% · vàng 50–69% · xám dưới 50%. Bấm con số để xem hai bản cạnh nhau; bấm nút ⧉ trên thanh để quét lại." },
   { key: "link", label: "Link", w: 220, min: 90, tip: "Link bài của bạn đã đăng — chữ = mở bài · nút copy = nguyên văn link · nút bút = sửa link ngay tại ô" },
   { key: "act", label: "", w: 108, min: 96 },
 ];
@@ -2629,6 +2681,7 @@ function repaint() {
            copy_response: MODEL.copy_response, summary: MODEL.summary, queue_ids: MODEL.queue_ids,
            error_ids: MODEL.error_ids, providers: MODEL.providers, defaults: MODEL.defaults, cols: MODEL.cols,
            io: MODEL.io, io_response: {}, video_response: {},  // response đã nạp rồi: vẽ lại cục bộ không được nạp lại lần hai
+           dup: {}, dup_best: MODEL.dup_best, dup_meta: MODEL.dup_meta,  // P52: báo cáo đã nằm trong DUP, không nạp lại
            video_modal_max: MODEL.video_modal_max, video_play_max: MODEL.video_play_max,
            video_chunk: MODEL.video_chunk,
            spaces: MODEL.spaces, other_ws: MODEL.other_ws,  // P44b/P43a: giữ danh sách workspace khi vẽ lại cục bộ
@@ -2787,6 +2840,35 @@ function statusCell(row) {
   return td;
 }
 
+// P52: cột "trùng" — một con số cho biết caption B1 của bài này giống nhất bài nào, giống bao nhiêu.
+// Bấm con số là mở báo cáo chi tiết đúng bài đó. Chưa quét / chưa có caption thì "—" kèm lý do.
+function dupCell(row) {
+  const td = el("td", "dup c");
+  const meta = MODEL.dup_meta || {};
+  const best = (MODEL.dup_best || {})[String(row.id)];
+  if (!meta.at) {
+    const chip = el("span", "chip dup none", "—");
+    chip.title = "Chưa quét trùng lặp — bấm nút ⧉ trên thanh lưới (so caption B1 của mọi bài trong workspace).";
+    td.appendChild(chip);
+    return td;
+  }
+  if (!best) {
+    const chip = el("span", "chip dup none", "—");
+    chip.title = "Không so được: bài chưa có caption B1, hoặc caption quá ngắn (dưới " + DUP_MIN_WORDS
+      + " chữ) / không giống bài nào từ " + DUP_SHOW_MIN + "% trở lên.";
+    td.appendChild(chip);
+    return td;
+  }
+  const pct = Number(best.sim || 0);
+  const cls = pct >= 90 ? "hi" : pct >= 70 ? "mid" : "low";
+  const chip = el("span", "chip dup " + cls, pct + "%");
+  chip.title = "Caption giống nhất: " + best.id + " · " + pct + "% (caption B1, tính trên từ)."
+    + " Bấm để xem hai bản cạnh nhau, chỗ giống nhau được tô.";
+  chip.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); openDup(String(row.id)); });
+  td.appendChild(chip);
+  return td;
+}
+
 function actCell(row) {
   const td = el("td", "act");
   td.appendChild(iconButton("layout", "Mở modal xem kết quả từng bước của " + row.id, () => openModal(row.id, "b1"), "act"));
@@ -2803,6 +2885,7 @@ function cellNode(row, key) {
   if (key === "steps") return stepsCell(row);
   if (key === "img") return imgCell(row);
   if (key === "status") return statusCell(row);
+  if (key === "dup") return dupCell(row);
   if (key === "link") return linkCell(row);
   return actCell(row);
 }
@@ -2831,6 +2914,11 @@ function cellSig(row, key) {
     case "steps": return JSON.stringify([row.b0, row.b4, row.states, row.detail, row.b0meta, row.b4meta, row.flow, row.hint, row.b4rec]);
     case "img": return String(row.image || "");
     case "status": return String(row.status || "");
+    case "dup": {
+      const meta = MODEL.dup_meta || {};
+      const best = (MODEL.dup_best || {})[String(row.id)];
+      return String(meta.at || "") + "|" + (best ? best.id + ":" + best.sim : "");
+    }
     case "link": return String(row.link || "") + (EDITING && String(EDITING.id) === String(row.id) ? "|#" + EDITING.value : "");
     default: return "";
   }
@@ -2884,6 +2972,7 @@ let IO_OPEN = false;    // bảng đang mở? CỐ Ý không ghi localStorage: i
 let IO_FILE = null;     // {name, data} — file vừa chọn ở lần vẽ này
 let IO_STATE = {};      // payload import gần nhất: reading | preview | commit (kèm lý do lỗi)
 let IO_EXPORT = {};     // payload export gần nhất: {format, name, text, count, note}
+let IO_EXPORT_LOADING = false;  // P52b: đang tạo file export (đặc biệt ZIP) — hiện spinner
 let IO_B0 = {};         // payload "trích B0 còn thiếu" gần nhất
 let IO_SCAN = {};       // P23c: payload "quét sha1 ảnh thiếu url" gần nhất {matched, unmatched, sample, line}
 let IO_REF = {};        // P33a: payload "quét từ chối AI" gần nhất {refused, line}
@@ -3168,19 +3257,31 @@ function ioExportCard() {
     + (ids.length > max ? " · phần dư bị cắt, thu nhỏ bộ lọc lại" : "")
     + ". Chữ dựng ra nằm ở ô Xem trước, bấm ⬇ ở đó mới lưu.")];
   if (!ids.length) body.push(ioNote("· hàng đang hiện trống — xóa chữ ở ô tìm hoặc đổi bộ lọc trước.", "bad"));
-  IO_EXPORTS.forEach(spec => {
-    const b = button(spec[1], spec[2], bb => {
-      bb.disabled = true;  // một event mỗi lượt vẽ — chờ lưới dựng nội dung xong hãy export kiểu khác
-      send({ source: "export_request", format: spec[0], ids });
+  // P52b: nếu đang tạo export (đặc biệt ZIP), hiện spinner + text thay vì chỉ disable nút
+  if (IO_EXPORT_LOADING) {
+    const wrap = el("div", "ioexport-loading");
+    const spin = el("span", "spinner");
+    spin.style.marginRight = "8px";
+    wrap.appendChild(spin);
+    wrap.appendChild(document.createTextNode("Đang tạo file export" + (IO_EXPORT.format ? " (" + IO_EXPORT.format.toUpperCase() + ")" : "") + "…"));
+    body.push(wrap);
+  } else {
+    IO_EXPORTS.forEach(spec => {
+      const b = button(spec[1], spec[2], bb => {
+        IO_EXPORT_LOADING = true;
+        bb.disabled = true;
+        send({ source: "export_request", format: spec[0], ids });
+        repaint();
+      });
+      b.disabled = ids.length === 0;
+      body.push(b);
     });
-    b.disabled = ids.length === 0;
-    body.push(b);
-  });
+  }
   return card({ title: "📤 Export phần đang hiện", state: st.error ? "error" : st.text ? "done" : "pending", body: body,
     help: ["Export lấy đúng phần ĐANG HIỆN trên lưới: bộ lọc “Lọc bài” + chữ trong ô tìm kiếm.",
       "JSON {url, text, media}: import lại chính file này ở máy khác là nguyên văn caption + link ảnh, B0 khỏi trích.",
       "CSV 4 cột: id, caption, seo (Unicode đậm FB), link (news). Có BOM nên Excel mở tiếng Việt đúng.",
-      "ZIP folder story nguyên vẹn (image.png, video.mp4, refs/, caption.txt, seo.md, story.json…): lưu file vào server, trả link /media/ tải trực tiếp — trần 500 MB, không qua bộ nhớ trình duyệt.",
+      "ZIP folder story nguyên vẹn (image.png, video.mp4, refs/, caption.txt, seo.md, story.json…): lưu file vào server, trả link /media/ tải trực tiếp — trần 2 GB, không qua bộ nhớ trình duyệt.",
       "Bài không có link nguồn bị bỏ ở cả ba dạng — số bài bị bỏ ghi ngay ở ô Xem trước.",
       "JSON/CSV chỉ nằm trong bộ nhớ trình duyệt cho tới khi bấm ⬇; ZIP lưu file thật trên server, đóng bảng vẫn tải được lại bằng link."] });
 }
@@ -3645,14 +3746,14 @@ function ingestIo() {
   IO_BUSY = false;  // lưới đã trả lời (kể cả trả lời lỗi) -> được chọn file khác
   if (kind === "error") {
     const why = String(r.line || "Có lỗi xảy ra.");
-    if (String(r.source || "") === "export_request") IO_EXPORT = { error: why };
+    if (String(r.source || "") === "export_request") { IO_EXPORT = { error: why }; IO_EXPORT_LOADING = false; }
     else if (String(r.source || "") === "b0_retry") IO_B0 = { error: why };
     else if (String(r.source || "") === "ref_url_scan") IO_SCAN = { error: why };
     else if (String(r.source || "") === "refusal_scan") IO_REF = { error: why };
     else IO_STATE = { kind: "preview", error: why };
     return;
   }
-  if (kind === "export") IO_EXPORT = r;
+  if (kind === "export") { IO_EXPORT = r; IO_EXPORT_LOADING = false; }
   else if (kind === "b0_retry") IO_B0 = r;
   else if (kind === "ref_scan") IO_SCAN = r;
   else if (kind === "refusal_scan") IO_REF = r;
@@ -3985,6 +4086,238 @@ let NEWS_CONFIRM_IDS = [];     // đúng những bài sẽ đăng mới nếu an
 let NEWS_HEADED = false;       // P44c: tùy chọn hiện trình duyệt khi đăng
 let NEWS_SELECTED_IDS = new Set();  // P49: sid của bài được chọn checkbox để đăng lại hàng loạt
 function headedChecked() { return NEWS_HEADED; }
+
+// P52: báo cáo trùng lặp caption (B1). Props của component là "sticky" một lượt rồi rỗng, nên báo cáo
+// được GIỮ trong JS (`DUP`) — các tick sau chỉ mang bảng % nhỏ (`MODEL.dup_best`) cho cột "trùng".
+let DUP = null;               // báo cáo đầy đủ: cặp + đoạn tô sáng + nhóm
+let DUP_OPEN = false;
+let DUP_THR = 50;             // ngưỡng đang xem trong modal (50/70/90)
+let DUP_FOCUS = "";           // story cần mở sẵn khi modal được mở từ chip cột "trùng"
+let DUP_SCROLL = 0;
+const DUP_PAIRS_OPEN = new Set();  // "a|b" của các cặp đang bung — repaint 2s không đóng lại
+const DUP_MIN_WORDS = 10;     // khớp DUP_SIM_TOKENS của Python: dưới 10 chữ thì không so %
+const DUP_SHOW_MIN = 5;       // khớp DUP_SHOW_MIN: dưới 5% coi như "không giống bài nào"
+
+function dupMeta() { return MODEL.dup_meta && typeof MODEL.dup_meta === "object" ? MODEL.dup_meta : {}; }
+function hhmm(ts) {
+  const d = new Date(Number(ts || 0) * 1000);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+function closeDup() { DUP_OPEN = false; DUP_FOCUS = ""; paintDup(); }
+
+function openDup(id) {
+  DUP_FOCUS = String(id || "");
+  const meta = dupMeta();
+  // Có báo cáo ĐÚNG của bản quét đang thấy trên cột thì mở ngay; lệch (vừa tải lại trang, vừa có
+  // caption mới) thì quét lại — 0,2–0,3 s và % phải khớp file đang có trên đĩa.
+  if (DUP && DUP.at && meta.at && Math.abs(Number(DUP.at) - Number(meta.at)) < 0.001) {
+    DUP_OPEN = true;
+    DUP_THR = Number(DUP.min || 50);
+    paintDup();
+    return;
+  }
+  sendDupScan();
+}
+
+function ingestDup() {
+  const r = MODEL.dup && typeof MODEL.dup === "object" ? MODEL.dup : {};
+  if (!r.at) return;
+  if (DUP && DUP.at === r.at) {
+    // cùng một báo cáo: nếu modal đang mở thì không làm gì; nếu đã đóng thì mở lại
+    if (DUP_OPEN) return;
+    DUP_OPEN = true;
+    paintDup();
+    return;
+  }
+  DUP = r;
+  DUP_OPEN = true;                     // quét xong là mở báo cáo — bấm ⧉ thì thấy ngay kết quả
+  DUP_THR = Number(r.min || 50);
+  paintDup();
+}
+
+function sendDupScan() {
+  send({ source: "dup_scan" });
+}
+
+// P52: nút ⧉ trên thanh lưới. Bấm = quét caption B1 của cả workspace (0,2-0,3s), xong mở báo cáo.
+// Badge = số cặp ≥ ngưỡng của báo cáo đang giữ, để biết "có gì để xem" mà không phải mở modal.
+function dupButton() {
+  const meta = dupMeta();
+  const wrap = el("span", "dupbtnwrap");
+  const b = iconButton("copy",
+    meta.at
+      ? "Quét lại trùng lặp caption B1 — báo cáo hiện tại: " + meta.pairs + " cặp ≥" + meta.min + "% trong "
+        + meta.with_caption + " caption, quét lúc " + hhmm(meta.at) + "."
+      : "Quét trùng lặp caption B1 — so caption của mọi bài trong workspace, mỗi bài hiện % giống nhất với MỘT bài khác.",
+    () => sendDupScan(), "act");
+  b.id = "dupbtn";
+  wrap.appendChild(b);
+  if (meta.at) {
+    const pairs = Number(meta.pairs || 0);
+    const badge = el("span", "dbadge" + (pairs > 0 ? " has" : ""), pairs > 99 ? "99+" : String(pairs));
+    badge.title = pairs + " cặp caption trùng ≥" + meta.min + "% · quét lúc " + hhmm(meta.at);
+    wrap.appendChild(badge);
+  }
+  return wrap;
+}
+
+function dupBand(sim) { return sim >= 90 ? "hi" : sim >= 70 ? "mid" : "low"; }
+
+function dupThrCount(threshold) {
+  return (Array.isArray(DUP && DUP.pairs) ? DUP.pairs : []).filter(p => Number(p.sim || 0) >= threshold).length;
+}
+
+function dupCaptionNode(pair, side) {
+  const id = side === "a" ? pair.a : pair.b;
+  const parts = (side === "a" ? pair.a_parts : pair.b_parts) || [];
+  const words = side === "a" ? pair.a_words : pair.b_words;
+  const fallback = String((side === "a" ? pair.a_text : pair.b_text) || "");
+  const box = el("div", "dupcap");
+  const head = el("div", "dcaphead");
+  head.appendChild(el("span", "dcapid", id));
+  head.appendChild(el("span", null, words + " chữ"));
+  box.appendChild(head);
+  const text = el("div", "dctext");
+  if (parts.length) {
+    parts.forEach((p, i) => {
+      if (i) text.appendChild(document.createTextNode(" "));
+      if (p.m) text.appendChild(el("mark", "dupm", p.t));
+      else text.appendChild(document.createTextNode(String(p.t || "")));
+    });
+  } else {
+    text.textContent = fallback;
+  }
+  box.appendChild(text);
+  return box;
+}
+
+function dupPairNode(pair, forceOpen) {
+  const key = pair.a + "|" + pair.b;
+  const open = forceOpen || DUP_PAIRS_OPEN.has(key);
+  const box = el("div", "duppair" + (open ? " open" : ""));
+  const head = el("div", "dphead");
+  head.appendChild(el("span", "chip dup " + dupBand(pair.sim), pair.sim + "%"));
+  head.appendChild(el("span", "dpid", pair.a + " ~ " + pair.b));
+  head.appendChild(el("span", "dpmeta",
+    "chữ chung " + pair.ratio + "% · phủ bản ngắn " + pair.cov + "% · " + pair.a_words + "/" + pair.b_words + " chữ"));
+  head.title = open ? "Bấm để thu lại" : "Bấm để xem hai caption cạnh nhau — chỗ giống nhau được tô";
+  head.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (DUP_PAIRS_OPEN.has(key)) DUP_PAIRS_OPEN.delete(key); else DUP_PAIRS_OPEN.add(key);
+    paintDup();
+  });
+  box.appendChild(head);
+  if (open) {
+    const body = el("div", "dpbody");
+    body.appendChild(dupCaptionNode(pair, "a"));
+    body.appendChild(dupCaptionNode(pair, "b"));
+    box.appendChild(body);
+  }
+  return box;
+}
+
+function dupGroupNode(g) {
+  const box = el("div", "dupgroup");
+  box.appendChild(el("span", "chip dup " + dupBand(Number(g.max || 0)), g.max + "%"));
+  box.appendChild(el("span", null, g.ids.length + " bài cùng một nội dung:"));
+  (g.ids || []).forEach(id => {
+    const chip = el("button", "dgchip" + (String(id) === DUP_FOCUS ? " on" : ""), id);
+    chip.type = "button";
+    chip.title = "Lọc các cặp trùng của " + id;
+    chip.addEventListener("click", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      DUP_FOCUS = String(id);
+      paintDup();
+    });
+    box.appendChild(chip);
+  });
+  return box;
+}
+
+function dupModalNode() {
+  if (!DUP_OPEN || !DUP || !DUP.at) return null;
+  const pairs = Array.isArray(DUP.pairs) ? DUP.pairs : [];
+  const groups = Array.isArray(DUP.groups) ? DUP.groups : [];
+  const overlay = el("div", "overlay dupmodal");
+  const modal = el("div", "modal dupmodal");
+  const head = el("div", "mhead");
+  head.appendChild(el("span", "mid", "⧉ Trùng lặp caption · " + DUP.pairs_all + " cặp"));
+  head.appendChild(helpChip([
+    "So caption B1 (caption.txt) của MỌI bài trong workspace, tính trên TỪ — gộp khoảng trắng, không phân biệt hoa/thường.",
+    "% của một bài = mức giống nhất với MỘT bài khác: đỏ ≥90% (gần như trùng hẳn) · cam 70–89% · vàng 50–69%.",
+    "Chỗ tô vàng là đoạn chữ chung; \"phủ bản ngắn\" cao nghĩa là một caption nằm gần trọn trong bản kia (bị Facebook cắt ngắn).",
+    "Chỉ caption từ " + DUP_MIN_WORDS + " chữ mới đem so — vài chữ giống nhau là chuyện bình thường.",
+    "Quét chỉ ĐỌC file, không sửa gì. Bấm ⧉ trên thanh lưới để quét lại; kết quả giữ tới khi đổi workspace."
+  ]));
+  head.appendChild(iconButton("cross", "Đóng (Esc)", closeDup, "act"));
+  modal.appendChild(head);
+
+  const bar = el("div", "dupbar");
+  bar.appendChild(el("span", "dupsum",
+    DUP.total + " bài · " + DUP.with_caption + " có caption B1 · " + DUP.pairs_all + " cặp ≥" + DUP.min + "%"
+    + (groups.length ? " · " + groups.length + " nhóm" : "")
+    + (DUP.too_short ? " · " + DUP.too_short + " caption quá ngắn" : "")
+    + " · quét " + Number(DUP.seconds || 0).toFixed(2) + "s lúc " + hhmm(DUP.at)));
+  const chips = el("span", "dchips");
+  [50, 70, 90].forEach(t => {
+    const c = el("button", "dchip" + (DUP_THR === t ? " on" : ""), "≥" + t + "% · " + dupThrCount(t));
+    c.type = "button";
+    c.title = "Chỉ hiện các cặp trùng từ " + t + "% trở lên";
+    c.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); DUP_THR = t; paintDup(); });
+    chips.appendChild(c);
+  });
+  bar.appendChild(chips);
+  bar.appendChild(button("Quét lại", "Quét lại caption B1 của cả workspace — chỉ đọc file, không sửa gì",
+    () => sendDupScan(), "act"));
+  modal.appendChild(bar);
+
+  const body = el("div", "dupbody");
+  if (DUP_FOCUS) {
+    const fbox = el("div", "dupfocus");
+    fbox.appendChild(el("span", null, "Đang xem các cặp của " + DUP_FOCUS));
+    fbox.appendChild(button("Bỏ lọc", "Hiện lại mọi cặp", () => { DUP_FOCUS = ""; paintDup(); }, "act"));
+    body.appendChild(fbox);
+  } else if (groups.length) {
+    body.appendChild(el("div", "dupsec", "Nhóm bài trùng nhau · bấm id để lọc"));
+    groups.forEach(g => body.appendChild(dupGroupNode(g)));
+  }
+  const shown = DUP_FOCUS
+    ? pairs.filter(p => p.a === DUP_FOCUS || p.b === DUP_FOCUS)
+    : pairs.filter(p => Number(p.sim || 0) >= DUP_THR);
+  body.appendChild(el("div", "dupsec",
+    (DUP_FOCUS ? "Cặp trùng của " + DUP_FOCUS : "Từng cặp — cao nhất trước") + " · " + shown.length
+    + (!DUP_FOCUS && DUP.truncated ? " (còn " + DUP.truncated + " cặp không gửi kèm)" : "")));
+  if (!shown.length) {
+    body.appendChild(el("div", "dupsum", DUP_FOCUS
+      ? "Bài này không có cặp nào từ " + DUP.min + "% trở lên."
+      : "Không có cặp nào ≥" + DUP_THR + "% — caption các bài đủ khác nhau."));
+  } else {
+    shown.forEach(p => body.appendChild(dupPairNode(p, !!DUP_FOCUS)));
+  }
+  modal.appendChild(body);
+  overlay.appendChild(modal);
+  return overlay;
+}
+
+function paintDup() {
+  const root = document.getElementById("root");
+  if (!root) return;
+  const old = root.querySelector(":scope > .overlay.dupmodal");
+  const oldBody = old && old.querySelector(".dupbody");
+  if (oldBody) DUP_SCROLL = oldBody.scrollTop;
+  const fresh = dupModalNode();
+  if (!fresh) { if (old) old.remove(); return; }
+  if (old) old.replaceWith(fresh); else root.appendChild(fresh);
+  const body = fresh.querySelector(".dupbody");
+  if (body) {
+    body.scrollTop = DUP_SCROLL;
+    body.addEventListener("scroll", () => { DUP_SCROLL = body.scrollTop; });
+  }
+}
+
 function closeNews() {
   NEWS_OPEN = false; NEWS_TARGET_IDS = []; NEWS_CONFIRM_NEW = false; NEWS_CONFIRM_IDS = []; NEWS_NOTICE = "";
   NEWS_SELECTED_IDS.clear();
@@ -5093,15 +5426,24 @@ function render(args, force) {
     news: args.news && typeof args.news === "object" ? args.news : {},
     news_response: args.news_response && typeof args.news_response === "object" ? args.news_response : {},
     news_job: args.news_job && typeof args.news_job === "object" ? args.news_job : {},
+    // P52: chi tiết trùng lặp đi 1 lần (`dup`), cột "trùng" đọc `dup_best` + `dup_meta` mỗi tick.
+    dup: args.dup && typeof args.dup === "object" ? args.dup : {},
+    dup_best: args.dup_best && typeof args.dup_best === "object" ? args.dup_best : {},
+    dup_meta: args.dup_meta && typeof args.dup_meta === "object" ? args.dup_meta : {},
     news_rows: Array.isArray(args.news_rows) ? args.news_rows : [],
     codex_usage: args.codex_usage && typeof args.codex_usage === "object" ? args.codex_usage : {},
     other_ws: Array.isArray(args.other_ws) ? args.other_ws : [],
     spaces: args.spaces && typeof args.spaces === "object" ? args.spaces : {},
   };
   if (MODEL.workspace !== wasWorkspace) { REFRESH_PENDING = null; SHOWN = PAGE_ROWS; }  // đổi workspace: không có cú bấm nào đang chờ nữa, cửa sổ vẽ về 20
+  if (MODEL.workspace !== wasWorkspace) {
+    // P52: báo cáo trùng lặp là chuyện của workspace CŨ — bỏ hẳn, khỏi hiện % của bài không có ở đây.
+    DUP = null; DUP_OPEN = false; DUP_FOCUS = ""; DUP_SCROLL = 0; DUP_PAIRS_OPEN.clear();
+  }
   ingestResponse();  // phải nạp trước khi vẽ: modal cần thấy chữ/ảnh vừa về ngay lần render này
   ingestIo();        // tương tự cho bảng Import/Export — preview phải hiện ngay lượt vẽ này
   ingestVideo();     // và cho mẩu video vừa được server xác nhận (P21c)
+  ingestDup();       // P52: báo cáo trùng lặp vừa về (bấm ⧉) phải mở ngay lượt vẽ này
   preloadFromRows(); // P42a: nạp sẵn chữ modal của bài trong hàng đợi — mở modal là có, khỏi xin
   const alive = new Set(rows().map(r => String(r.id)));
   if (EDITING && !alive.has(String(EDITING.id))) EDITING = null;
@@ -5126,6 +5468,7 @@ function render(args, force) {
     syncModal();
     syncIo();
     if (NEWS_OPEN) paintNews();
+    if (DUP_OPEN) paintDup();  // P52: tick 2s không đóng/không vẽ lại báo cáo đang mở
     restoreView(view);
     finishCopy();
     applyFlash();
@@ -5148,6 +5491,7 @@ function render(args, force) {
   bar.appendChild(barSep());
   bar.appendChild(searchBox());
   bar.appendChild(filterButton());  // P35a: lọc trạng thái cạnh ô tìm (P41h: hiện lại — chỉ ẩn selectbox ngoài grid)
+  bar.appendChild(dupButton());  // P52: quét trùng lặp caption B1 — bấm mới chạy, cạnh nút lọc
   bar.appendChild(refreshButton());  // P21h: nút nhịp đọc folder — trước đây là st.toggle đứng NGOÀI lưới
   bar.appendChild(barSep());
   bar.appendChild(queueAudioButton());  // P27a: chọn file tiếng + giây cho hàng đợi
@@ -5222,6 +5566,7 @@ function render(args, force) {
   if (io) root.appendChild(io);
   paintAudio();  // P27a-UI: modal Audio vẽ SAU IO
   try { paintNews(); } catch (e) { console.error("paintNews:", e); }  // P28a: lỗi modal News không kéo sụp lưới
+  try { paintDup(); } catch (e) { console.error("paintDup:", e); }     // P52: modal trùng lặp — lỗi cũng không kéo sụp lưới
   restoreView(view);
   updateBar();
   // chữ ký cho lần vá sau: hàng nào/cột nào vẽ ra sao, modal + khối đếm đang ở bản nào
@@ -5280,6 +5625,7 @@ document.addEventListener("keydown", e => {
     if (SELECTED.size) { clearSelection(); repaint(); return; }  // Esc bỏ chọn nhiều hàng trước khi đóng bảng/modal
     if (IO_OPEN) { closeIo(); return; }               // bảng Import/Export phủ lên lưới -> Esc đóng nó trước
     if (AUDIO_OPEN) { closeAudio(); return; }          // P27a-UI: modal Audio
+    if (DUP_OPEN) { closeDup(); return; }              // P52: modal quét trùng lặp caption
     if (NEWS_OPEN) { closeNews(); return; }            // P28a: modal News
     if (modalRef()) { closeModal(); return; }
     if (expandedMode()) { lsSet(EXPANDED_KEY, "0"); repaint(); }  // Esc cũng thu được grid đang mở rộng

@@ -7580,6 +7580,99 @@ finally:
 # --- hết P51 ---
 
 
+# --- P52: quét trùng lặp caption B1 — % giống nhất với MỘT bài khác + modal chi tiết ---
+_p52_box = Path(tempfile.mkdtemp(prefix="fbsmoke_p52_"))
+_p52_dd, _p52_rec = paths.data_dir, stories._recents_path
+paths.data_dir = lambda: _p52_box / "DATA"
+stories._recents_path = lambda: _p52_box / "workspaces.json"
+try:
+    _p52_root = stories.set_current(stories.validate_root(_p52_box / "ws_p52"))
+    _p52_ctx = ga.Ctx(root=_p52_root, providers={}, presets={}, defaults={})
+    _p52_a = ("Ngày xưa có một chàng trai nghèo sống bên dòng sông, mỗi sáng anh ra bờ câu cá "
+              "và kể chuyện cho lũ trẻ trong làng nghe. Một hôm anh bắt được con cá vàng biết nói, "
+              "con cá xin anh thả nó về sông.")
+    _p52_b = _p52_a + " nhé."
+    _p52_short = "Anh ấy thả cá về sông rồi đi."  # 8 chữ -> dưới DUP_SIM_TOKENS: KHÔNG đem so %
+    _p52_uniq = ("Cô gái bán hoa ngoài chợ sớm mai, giỏ hoa cúc trắng còn đọng sương. "
+                 "Cô kể chuyện mẹ cô từng bán hoa ở góc phố này ba mươi năm về trước.")
+    _p52_ids = {}
+    for _k, _txt in (("A", _p52_a), ("B", _p52_b), ("C", _p52_short), ("D", _p52_uniq)):
+        _rec = stories.create_story(_p52_root, topic=_k)
+        stories.save_step_text(_p52_root, _rec["id"], "b1", _txt)
+        _p52_ids[_k] = _rec["id"]
+
+    _p52_scan = ga.caption_dups(_p52_root)
+    check("P52 caption_dups: % của một bài = bài giống nhất + điểm cao nhất, và bỏ caption quá ngắn khỏi "
+          "bảng % (8 chữ < DUP_SIM_TOKENS) thay vì báo trùng linh tinh",
+          _p52_scan["total"] == 4 and _p52_scan["with_caption"] == 3 and _p52_scan["too_short"] == 1
+          and _p52_scan["best"].get(_p52_ids["A"], {}).get("id") == _p52_ids["B"]
+          and _p52_scan["best"][_p52_ids["A"]]["sim"] >= 90
+          and _p52_scan["best"][_p52_ids["B"]]["id"] == _p52_ids["A"]
+          and _p52_ids["C"] not in _p52_scan["best"])
+    check("P52 caption_dups: cặp ≥ ngưỡng đi kèm đoạn tô sáng do PYTHON cắt (không để JS tự đoán) và "
+          "gom nhóm union-find để thấy '2 bài cùng một nội dung'",
+          len(_p52_scan["pairs"]) == 1 and _p52_scan["pairs_all"] == 1
+          and _p52_scan["pairs"][0]["sim"] >= 90
+          and _p52_scan["pairs"][0]["a"] in (_p52_ids["A"], _p52_ids["B"])
+          and _p52_scan["pairs"][0]["a_parts"] and _p52_scan["pairs"][0]["b_parts"]
+          and any(p["m"] for p in _p52_scan["pairs"][0]["a_parts"])
+          and any(p["m"] for p in _p52_scan["pairs"][0]["b_parts"])
+          and [sorted(g["ids"]) for g in _p52_scan["groups"]]
+              == [sorted([_p52_ids["A"], _p52_ids["B"]])])
+    _p52_before = {k: stories.step_text(_p52_root, v, "b1") for k, v in _p52_ids.items()}
+    _p52_again = ga.caption_dups(_p52_root)
+    check("P52 quét là CHỈ ĐỌC: hai lượt liền cho cùng kết quả và caption.txt không đổi một chữ",
+          _p52_again["pairs_all"] == _p52_scan["pairs_all"]
+          and {k: stories.step_text(_p52_root, v, "b1") for k, v in _p52_ids.items()} == _p52_before)
+
+    _p52_out = ga.apply_event(_p52_ctx, {"source": "dup_scan"})
+    check("P52 event `dup_scan` trả báo cáo qua Outcome.dup + một dòng tóm tắt (không ghi file story nào)",
+          _p52_out.dup and _p52_out.dup["pairs_all"] == 1
+          and _p52_out.lines and "Trùng lặp caption" in _p52_out.lines[0]
+          and "1 cặp" in _p52_out.lines[0])
+
+    _p52_meta = fbgrid._dup_meta(_p52_out.dup)
+    check("P52 _dup_meta đủ nhỏ để đi mỗi tick: thời điểm/số giây/tổng bài/có caption/ngưỡng/cặp/nhóm",
+          set(_p52_meta) == {"at", "seconds", "total", "with_caption", "min", "pairs", "groups",
+                             "truncated", "too_short"}
+          and _p52_meta["total"] == 4 and _p52_meta["with_caption"] == 3
+          and _p52_meta["pairs"] == 1 and _p52_meta["groups"] == 1 and _p52_meta["too_short"] == 1)
+
+    _p52_gd = (Path(__file__).resolve().parent / "grid.py").read_text(encoding="utf-8")
+    _p52_fe = (Path(__file__).resolve().parent / "grid_frontend" / "index.html").read_text(encoding="utf-8")
+    check("P52 grid: `dup_scan` là nguồn CHỈ ĐỌC (không quét lại workspace ngay sau cú bấm), báo cáo chi "
+          "tiết đi 1 lần còn bảng % đi mỗi tick, và đổi workspace thì bỏ báo cáo cũ",
+          '"dup_scan"}' in _p52_gd
+          and 'st.session_state["grid_dup_response"] = out.dup' in _p52_gd
+          and 'st.session_state["grid_dup_scan"] = out.dup' in _p52_gd
+          and 'dup_best=dict(dup_scan.get("best") or {})' in _p52_gd
+          and "dup_meta=_dup_meta(dup_scan)" in _p52_gd
+          and "dup=dup_resp" in _p52_gd
+          and 'st.session_state.pop("grid_dup_scan", None)' in _p52_gd
+          and 'str(dup_scan.get("root") or "") != str(ctx.root)' in _p52_gd)
+    check("P52 frontend: cột 'trùng' ngay sau status, chip 4 mức màu, nút ⧉ trên thanh, modal chi tiết "
+          "với 2 caption + tô đoạn chung, và Esc đóng modal",
+          '{ key: "dup", label: "trùng"' in _p52_fe
+          and 'if (key === "dup") return dupCell(row);' in _p52_fe
+          and 'case "dup": {' in _p52_fe
+          and "function dupButton()" in _p52_fe and 'b.id = "dupbtn";' in _p52_fe
+          and "bar.appendChild(dupButton());" in _p52_fe
+          and "function sendDupScan()" in _p52_fe
+          and "function dupModalNode()" in _p52_fe and "function dupPairNode(" in _p52_fe
+          and "function dupCaptionNode(" in _p52_fe and 'mark", "dupm"' in _p52_fe
+          and "function paintDup()" in _p52_fe
+          and "ingestDup();" in _p52_fe
+          and "if (DUP_OPEN) { closeDup(); return; }" in _p52_fe
+          and "if (DUP_OPEN) paintDup();" in _p52_fe
+          and "dup_best: args.dup_best" in _p52_fe
+          and "dup: {}, dup_best: MODEL.dup_best, dup_meta: MODEL.dup_meta" in _p52_fe)
+finally:
+    paths.data_dir = _p52_dd
+    stories._recents_path = _p52_rec
+    shutil.rmtree(_p52_box, ignore_errors=True)
+# --- hết P52 ---
+
+
 # --- P26c: modal B4 chọn RIÊNG file tiếng + giây cho TỪNG bài (nút "🎧 Chọn file + giây") ---
 _p26c_box = Path(tempfile.mkdtemp(prefix="fbsmoke_p26c_"))
 _p26c_dd, _p26c_rec = paths.data_dir, stories._recents_path

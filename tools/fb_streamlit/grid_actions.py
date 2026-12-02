@@ -34,7 +34,7 @@ MAX_IMPORT = 200  # một lần import tạo tối đa bấy nhiêu bài — fil
 EXPORT_MAX = 500  # một lần export đọc tối đa bấy nhiêu folder — export là việc của người đã lọc, không phải quét cả ổ
 IMPORT_MAX_BYTES = 8 * 1024 * 1024  # trần file import: modal gửi file base64 qua event, không để message phình vô hạn
 EXPORT_MAX_BYTES = 8 * 1024 * 1024  # trần chiều ngược lại: nội dung export (JSON/CSV) cũng đi qua một delta của Streamlit
-EXPORT_ZIP_MAX_BYTES = 500 * 1024 * 1024  # ZIP dùng đường tải trực tiếp (file + /media/), trần 500 MB
+EXPORT_ZIP_MAX_BYTES = 2 * 1024 * 1024 * 1024  # ZIP dùng đường tải trực tiếp (file + /media/), trần 2 GB
 STALE_SECONDS = 15 * 60
 B2_IMAGE_MAX = 100 * 1024 * 1024  # trần ảnh B2 mở được trong modal — tải qua URL /media/, không qua delta
 STALE = "stale"
@@ -119,6 +119,7 @@ class Outcome:
     touched: list[str] = field(default_factory=list)
     b0_ids: list[str] = field(default_factory=list)  # bài vừa tạo/vừa xin trích -> grid giao luồng nền
     news: dict | None = None  # P28a: payload kết quả đăng báo (modal News) — đi 1 lần như io/video
+    dup: dict | None = None  # P52: báo cáo trùng lặp caption giữa các bài — đi 1 lần như io/news
 
 
 def load_prefs(root: Path) -> dict:
@@ -1344,6 +1345,162 @@ def sim_caption(cap: str, ws: dict) -> tuple[dict, float, bool] | None:
     return best
 
 
+# ---------- P52: quét trùng lặp caption GIỮA CÁC BÀI trong lưới ----------
+
+DUP_SCAN_MIN = 0.50     # cặp dưới mức này không vào báo cáo (lưới vẫn ghi con số thật ở cột "trùng")
+DUP_SCAN_CANDS = 40     # trần ứng viên mỗi bài khi quét cả workspace (rộng hơn import: quét tay, không chen nhịp tick)
+DUP_PAIRS_MAX = 100     # trần cặp gửi về modal (kèm đoạn tô sáng); cặp thừa chỉ đếm chứ không bỏ im lặng
+DUP_SHOW_MIN = 5        # dưới mức này cột "trùng" hiện "—": 3% là chuyện bình thường, không phải tin
+
+
+def _segments(tokens: list[str], blocks, side: int) -> list[dict]:
+    """Cắt một caption thành đoạn thường / đoạn trùng theo `matching_blocks` của SequenceMatcher.
+
+    Trả về đúng thứ tự để frontend chỉ việc bọc `<mark>` — phép so khớp nằm ở Python, JS không
+    phải tự đoán lại chỗ nào giống chỗ nào.
+    """
+    out, pos = [], 0
+    for block in blocks:
+        start, size = int(block[side]), int(block[2])
+        if size <= 0:
+            continue
+        if start > pos:
+            out.append({"t": " ".join(tokens[pos:start]), "m": False})
+        out.append({"t": " ".join(tokens[start:start + size]), "m": True})
+        pos = start + size
+    if pos < len(tokens):
+        out.append({"t": " ".join(tokens[pos:]), "m": False})
+    return [part for part in out if part["t"]]
+
+
+def caption_dups(root: Path) -> dict:
+    """P52: quét trùng lặp caption B1 (`caption.txt`) giữa TẤT CẢ bài trong workspace.
+
+    Một lượt quét trả về:
+      `best`  – mỗi bài: bài giống nhất + %; cột "trùng" trong lưới đọc đúng bảng này.
+      `pairs` – các cặp ≥ DUP_SCAN_MIN, cao nhất trước, kèm đoạn tô sáng để modal bày hai bản.
+      `groups` – nhóm bài trùng nhau (union-find trên các cặp) để thấy "3 bài cùng một nội dung".
+
+    Tái dùng đúng máy của P23e (chuẩn hoá `norm_caption` + cụm-3-từ lọc ứng viên + SequenceMatcher
+    với `autojunk=False`): đo thật 2026-11-23 trên 170 bài, 99 caption là 0,24 s — bấm là có, không
+    cần luồng nền. Điểm một cặp = max(ratio đối xứng, độ phủ bản NGẮN) nên caption bị Facebook cắt
+    ngắn vẫn bị bắt, đúng lý do P23e phải có `cov`.
+    """
+    started = time.perf_counter()
+    ids = stories.list_story_ids(root)
+    texts: dict[str, str] = {}
+    tokens_of: dict[str, list[str]] = {}
+    too_short = 0
+    for sid in ids:
+        try:
+            raw = stories.step_text(root, sid, "b1")
+        except (stories.WorkspaceError, OSError):
+            raw = ""
+        tokens = norm_caption(raw).split()
+        if not tokens:
+            continue
+        if len(tokens) < DUP_SIM_TOKENS:  # 5 chữ giống nhau là chuyện thường, không phải trùng lặp
+            too_short += 1
+            continue
+        texts[sid] = raw
+        tokens_of[sid] = tokens
+
+    order = list(tokens_of)
+    shingles = [caption_shingles(tokens_of[sid]) for sid in order]
+    index: dict[str, list[int]] = {}
+    for i, sh in enumerate(shingles):
+        for key in sh:
+            index.setdefault(key, []).append(i)
+
+    best: dict[str, tuple[float, str]] = {}
+    found: list[tuple[float, int, int, float, float, list]] = []
+    for i, sid in enumerate(order):
+        mine = shingles[i]
+        if not mine:
+            continue
+        shared: Counter = Counter()
+        for key in mine:
+            for j in index.get(key, ()):
+                if j != i:
+                    shared[j] += 1
+        cands = sorted((j for j, n in shared.items()
+                        if n >= DUP_SIM_BLOCK * min(len(mine), len(shingles[j]))),
+                       key=lambda j: (-shared[j], j))[:DUP_SCAN_CANDS]
+        for j in cands:
+            if j <= i:
+                continue  # mỗi cặp chỉ tính MỘT lần; % đối xứng nên cập nhật được cả hai đầu
+            other = order[j]
+            matcher = SequenceMatcher(None, tokens_of[sid], tokens_of[other], autojunk=False)
+            ratio = matcher.ratio()
+            short = min(len(tokens_of[sid]), len(tokens_of[other]))
+            cov = sum(b.size for b in matcher.get_matching_blocks()) / short if short else 0.0
+            score = max(ratio, cov)
+            for me, them in ((sid, other), (other, sid)):
+                cur = best.get(me)
+                if cur is None or score > cur[0]:
+                    best[me] = (score, them)
+            if score >= DUP_SCAN_MIN:
+                found.append((score, i, j, ratio, cov, matcher.get_matching_blocks()))
+
+    found.sort(key=lambda p: (-p[0], order[p[1]], order[p[2]]))
+
+    # Nhóm trùng: union-find trên MỌI cặp ≥ ngưỡng (kể cả cặp bị cắt khỏi danh sách gửi về).
+    parent = {sid: sid for sid in order}
+
+    def _find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for _score, i, j, _r, _c, _b in found:
+        a, b = _find(order[i]), _find(order[j])
+        if a != b:
+            parent[b] = a
+    members: dict[str, list[str]] = {}
+    for sid in order:
+        members.setdefault(_find(sid), []).append(sid)
+    group_scores: dict[str, list[float]] = {}
+    for score, i, _j, _r, _c, _b in found:
+        group_scores.setdefault(_find(order[i]), []).append(score)
+    groups = []
+    for head, ids_in in members.items():
+        if len(ids_in) < 2:
+            continue
+        sims = group_scores.get(head) or [0.0]
+        groups.append({"ids": sorted(ids_in), "min": round(min(sims) * 100), "max": round(max(sims) * 100)})
+    groups.sort(key=lambda g: (-g["max"], g["ids"]))
+
+    pairs = []
+    for score, i, j, ratio, cov, blocks in found[:DUP_PAIRS_MAX]:
+        a, b = order[i], order[j]
+        pairs.append({
+            "a": a, "b": b,
+            "sim": round(score * 100), "ratio": round(ratio * 100), "cov": round(cov * 100),
+            "a_words": len(tokens_of[a]), "b_words": len(tokens_of[b]),
+            "a_text": texts[a], "b_text": texts[b],
+            "a_parts": _segments(texts[a].split(), blocks, 0),
+            "b_parts": _segments(texts[b].split(), blocks, 1),
+        })
+
+    best_out = {sid: {"id": them, "sim": round(score * 100)}
+                for sid, (score, them) in best.items() if score * 100 >= DUP_SHOW_MIN}
+    return {
+        "root": str(root),  # P52: lưới so với workspace đang mở — đổi workspace là bỏ báo cáo cũ
+        "at": time.time(),
+        "seconds": round(time.perf_counter() - started, 2),
+        "total": len(ids),
+        "with_caption": len(order),
+        "too_short": too_short,
+        "min": round(DUP_SCAN_MIN * 100),
+        "best": best_out,
+        "pairs": pairs,
+        "truncated": max(0, len(found) - len(pairs)),
+        "pairs_all": len(found),
+        "groups": groups,
+    }
+
+
 def dup_summary_line(counts: dict, flagged: int, total: int) -> str:
     """Một dòng tổng kết chống trùng — nói đủ từng luật, kể cả khi chẳng trùng gì."""
     if not total:
@@ -2506,6 +2663,17 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
                 "Ảnh B0: BẬT — bài thiếu ảnh B2 sẽ dùng ảnh B0 đầu tiên khi đăng báo và ghép B4."
                 if want else
                 "Ảnh B0: TẮT — đăng báo và B4 lại yêu cầu ảnh B2 như cũ.")]
+        elif source == "dup_scan":
+            # P52: quét trùng lặp caption B1 của cả workspace — CHỈ đọc file, không ghi gì.
+            out.dup = caption_dups(ctx.root)
+            report = out.dup
+            out.lines = [
+                f"Trùng lặp caption: {report['with_caption']}/{report['total']} bài có caption — "
+                f"{report['pairs_all']} cặp ≥{report['min']}%"
+                + (f", {len(report['groups'])} nhóm" if report["groups"] else "")
+                + f" ({report['seconds']}s)."
+                + (f" Bỏ qua {report['too_short']} caption ngắn dưới {DUP_SIM_TOKENS} chữ."
+                   if report["too_short"] else "")]
         elif source == "open":
             out.select, out.nav = sid, "Tạo bài"
         elif source == "b4_pick":
