@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="SStoryTool redesign preview" />
+  <title>SStoryTool · Redesign Preview</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <aside class="sidebar" aria-label="Điều hướng workspace">
+      <div class="brand-lockup">
+        <div class="brand-mark">S</div>
+        <div>
+          <p class="brand-name">S<span>STORY</span>TOOL</p>
+          <p class="brand-version">REDESIGN PREVIEW · V1</p>
+        </div>
+      </div>
+
+      <button class="sidebar-collapse" data-action="toggle-sidebar" type="button">
+        <span class="sidebar-collapse-label">Thu gọn sidebar</span>
+        <span>‹</span>
+      </button>
+
+      <button class="workspace-switcher" data-action="workspace" type="button" aria-label="Đổi workspace">
+        <span class="workspace-icon" data-icon="folder"></span>
+        <span class="workspace-copy"><span>WORKSPACE ĐANG MỞ</span><strong>Story Lab · 12 stories</strong></span>
+        <span class="chevron">›</span>
+      </button>
+
+      <div class="nav-section-label">Workspace</div>
+      <nav class="primary-nav" id="primary-nav">
+        <button class="nav-item is-active" data-view="overview" type="button"><span class="nav-icon" data-icon="grid"></span><span class="nav-label">Tổng quan</span></button>
+        <button class="nav-item" data-view="stories" type="button"><span class="nav-icon" data-icon="layers"></span><span class="nav-label">Stories</span><span class="nav-count">12</span></button>
+        <button class="nav-item" data-view="queue" type="button"><span class="nav-icon" data-icon="queue"></span><span class="nav-label">Hàng đợi</span><span class="nav-count">3</span></button>
+      </nav>
+
+      <div class="nav-group-label">Toolkit</div>
+      <nav class="primary-nav">
+        <button class="nav-item" data-view="create" type="button"><span class="nav-icon" data-icon="spark"></span><span class="nav-label">Tạo story</span></button>
+        <button class="nav-item" data-view="assets" type="button"><span class="nav-icon" data-icon="image"></span><span class="nav-label">Thư viện media</span></button>
+        <button class="nav-item" data-view="audio" type="button"><span class="nav-icon" data-icon="music"></span><span class="nav-label">Âm thanh</span></button>
+      </nav>
+
+      <div class="nav-group-label">System</div>
+      <nav class="primary-nav">
+        <button class="nav-item" data-view="settings" type="button"><span class="nav-icon" data-icon="settings"></span><span class="nav-label">Cấu hình</span></button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+      <div class="local-mode-card">
+        <div class="mode-card-topline"><span class="status-dot is-cyan"></span><span>LOCAL MODE</span><span class="mode-live">LIVE</span></div>
+        <strong>Dữ liệu nằm trên máy bạn</strong>
+        <p>Không gửi file workspace ra ngoài. API chỉ chạy khi bạn chủ động bấm.</p>
+      </div>
+      <div class="sidebar-footer"><span class="footer-dot"></span><span>StoryToolFB-data</span><span>·</span><span>09:42</span></div>
+    </aside>
+
+    <main class="main-shell">
+      <header class="topbar">
+        <div class="breadcrumb"><span>SSTORY TOOL</span><b>/</b><strong id="breadcrumb-current">TỔNG QUAN</strong></div>
+        <div class="topbar-actions">
+          <div class="session-chip"><span class="status-dot is-green"></span><span>LOCAL SESSION</span><span class="session-divider"></span><span>12 STORIES</span></div>
+          <button class="icon-button" data-action="search" type="button" aria-label="Tìm kiếm" title="Tìm kiếm" data-icon="search"></button>
+          <button class="icon-button" data-action="notifications" type="button" aria-label="Thông báo" title="Thông báo" data-icon="bell"></button>
+          <div class="avatar" title="Son">SN</div>
+        </div>
+      </header>
+      <div class="content-wrap" id="app-content"></div>
+    </main>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  <div class="modal-backdrop" id="modal-backdrop" role="presentation">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <div><h2 id="modal-title">Story detail</h2><p id="modal-subtitle">Xem nội dung và trạng thái pipeline</p></div>
+        <button class="modal-close icon-button" data-action="close-modal" type="button" aria-label="Đóng" data-icon="close"></button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </section>
+  </div>
+
+  <script src="preview.js"></script>
+</body>
+</html>

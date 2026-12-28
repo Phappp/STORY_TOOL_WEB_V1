@@ -9,17 +9,17 @@
      Tăng độ sâu nền, contrast chữ, vivid hơn cho status colors.
      Mỗi trạng thái vẫn giữ 3 biến: --x (nền), --x-t (chữ), --x-b (viền). */
   :root {
-    --bg:#09101e; --text:#dde6f3; --muted:#8fa5c4; --border:#1e2d42;
-    --border-soft:#0f1a28;
-    --header:#111d32; --panel:#111d32; --hover:#1c2a46; --field:#070e1b; --btn:#1a2840; --btn-h:#243551;
-    --text-2:#8fa5c4; --text-3:#5a7499;
-    --pending:#1e2d42; --pending-t:#a8bdd6; --pending-b:#334d6a;
-    --queued:#221c48; --queued-t:#c4b5fd; --queued-b:#5b46b8;
-    --done:#0d3324; --done-t:#4ade80; --done-b:#166534;
-    --running:#0f2a52; --running-t:#60a5fa; --running-b:#2563eb;
-    --error:#3f1d24; --error-t:#f87171; --error-b:#9b2335;
-    --missing:#3a2a0d; --missing-t:#fbbf24; --missing-b:#6b4c0a;
-    --accent:#4f8ef7;
+    --bg:#101317; --text:#f1f3f4; --muted:#929ba4; --border:rgba(237,243,246,.10);
+    --border-soft:rgba(237,243,246,.06);
+    --header:#171c21; --panel:#171c21; --hover:#20272f; --field:#11161b; --btn:#1c2229; --btn-h:#273038;
+    --text-2:#b7c0c6; --text-3:#68737b;
+    --pending:#1c2229; --pending-t:#b7c0c6; --pending-b:rgba(237,243,246,.16);
+    --queued:rgba(157,183,238,.10); --queued-t:#9db7ee; --queued-b:rgba(157,183,238,.25);
+    --done:rgba(145,212,160,.13); --done-t:#91d4a0; --done-b:rgba(145,212,160,.28);
+    --running:rgba(241,170,91,.13); --running-t:#f1aa5b; --running-b:rgba(241,170,91,.35);
+    --error:rgba(240,140,135,.13); --error-t:#f08c87; --error-b:rgba(240,140,135,.32);
+    --missing:rgba(241,170,91,.13); --missing-t:#f1aa5b; --missing-b:rgba(241,170,91,.28);
+    --accent:#f1aa5b;
   }
   * { box-sizing:border-box; }
   html,body { margin:0; padding:0; background:transparent; color:var(--text);
@@ -510,7 +510,22 @@
   /* Phase-B: empty state đẹp hơn */
   .empty { padding:36px 20px; color:var(--muted); text-align:center; display:flex;
     flex-direction:column; align-items:center; gap:10px; }
-  .empty::before { content:"📂"; font-size:32px; opacity:.5; display:block; }
+  .empty::before { content:""; display:block; width:32px; height:26px; margin:auto; background:currentColor; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M3 5h7l2 2h9v13H3Z M3 10h18'/%3E%3C/svg%3E") center/contain no-repeat; }
+  .mtools button.play { display:inline-flex; align-items:center; gap:5px; }
+  #queuerun { display:inline-flex; align-items:center; gap:4px; font-weight:600; padding:0 9px; }
+  #queuerun:not(:disabled) { color:#17120e; background:var(--accent); }
+  .modal:is(.newsmodal,.dupmodal) .mhead { padding:12px 14px; gap:10px; }
+  .modal:is(.newsmodal,.dupmodal) .mid { margin-right:auto; font-size:14px; }
+  .modal.newsmodal .newscol.left { flex:0 0 32%; }
+  .newscol select { width:100%; min-width:0; }
+  .newscol .newsfilters { position:sticky; top:0; z-index:1; background:var(--bg); padding-bottom:6px; }
+  .newscol .nitem { flex-shrink:0; }
+  .dupbody .duppair { flex-shrink:0; }
+  @media(max-width:580px) {
+    .modal.newsmodal .mbody { flex-direction:column; overflow:auto; }
+    .modal.newsmodal .mbody .newscol { flex:auto; overflow:visible; }
+    .dpbody { grid-template-columns:1fr; }
+  }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } }
   button.q { min-width:28px; padding:0; }
   button.q.on { background:var(--queued); color:var(--queued-t); border-color:var(--queued-b); font-weight:700; }
@@ -570,6 +585,49 @@
   .dropzone.remove { border-color:#e05a4e; }
   .dropzone.hot { background:#1d3450; border-style:solid; filter:brightness(1.15); }
   .selcount { color:var(--queued-t); font-weight:700; }
+  .wrap { border-radius:14px; background:linear-gradient(145deg,#ffffff09,#ffffff03); box-shadow:none; }
+  .quickbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:12px; border-bottom:1px solid var(--border); }
+  .quickbar button { border-radius:8px; border:1px solid transparent; background:transparent; color:var(--muted); font:650 11px system-ui; padding:8px 10px; cursor:pointer; }
+  .quickbar button:hover { background:#ffffff09; color:var(--text); }
+  .quickbar button[aria-pressed=true] { background:var(--running); color:var(--accent); border-color:var(--running-b); }
+  .quickbar .find { flex:1; margin-left:auto; min-width:150px; height:34px; padding:0 11px; border:1px solid var(--border); border-radius:9px; background:#ffffff06; color:var(--text); font:12px system-ui; }
+  .quickbar .find:focus { outline:1px solid var(--accent); }
+  .quickbar .transfer { border-color:var(--border); background:#ffffff07; color:var(--text-2); }
+  .bar { background:#ffffff03; padding:10px 12px; gap:7px; }
+  .bar .count { font-size:11px; }
+  .wrap .empty { font:13px/1.6 system-ui; padding:55px 15px; }
+  .wrap .empty::before { content:""; width:28px; height:20px; border:2px solid var(--accent); border-radius:5px; box-shadow:inset 0 5px var(--running-b); }
+  .wrap thead th { background:#191d21; color:var(--muted); font:700 11px system-ui; }
+  .wrap tbody td { border-color:var(--border-soft); }
+  .wrap.expanded .quickbar { flex:none; }
+  .wrap .summary-only { display:none; }
+  .wrap.summary .summary-only { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .wrap.summary .scroll table { min-width:760px!important; width:100%!important; table-layout:fixed; }
+  .wrap.summary colgroup, .wrap.summary .grip, .wrap.summary :is(td,th):is(.link,.dup,.img) { display:none; }
+  .wrap.summary :is(td,th).q { width:46px; text-overflow:clip; }
+  .wrap.summary :is(td,th).id { width:120px; }
+  .wrap.summary :is(td,th).steps { width:198px; }
+  .wrap.summary :is(td,th).status { width:94px; }
+  .wrap.summary :is(td,th).act { width:110px; }
+  .wrap.summary tbody td { height:68px; }
+  .wrap.summary td.id { font:11px ui-monospace,Consolas,monospace; color:var(--muted); }
+  .wrap.summary td.id strong { margin-bottom:5px; font:700 12px system-ui; color:var(--text); }
+  .wrap.summary td.src .summary-only { font:12px system-ui; color:var(--text-2); margin-bottom:4px; }
+  .wrap.summary td.src .link, .wrap.summary td.status small { font-size:10px; color:var(--muted); }
+  .wrap.summary td.status small { margin-top:4px; }
+  .wrap.summary .bar .stats, .wrap.summary .bar .count { display:none; }
+  .bar .density { margin-left:auto; padding:4px 9px; border:1px solid var(--border); border-radius:7px; background:var(--btn); color:var(--text-2); font:600 11px system-ui; cursor:pointer; }
+  .bar .density:hover { color:var(--accent); }
+  .modal { border-radius:15px; box-shadow:0 24px 80px #0008; }
+  .modal .mhead { padding:12px; border-radius:15px 15px 0 0; }
+  .modal .mtab { height:30px; border-radius:8px; font-weight:650; }
+  .modal .mtools, .modal .mlink { padding:9px 12px; }
+  .modal .mcard { border-radius:12px; }
+  .modal .mcard .chd { padding:8px 10px; }
+  .modal .mcard .cbd { padding:12px; }
+  .modal :is(input,textarea,select):focus-visible { outline:2px solid var(--running-b); }
+  .wrap.summary .bar .wsname { max-width:128px; }
+  .wrap.summary .bar .wsbtn { padding:0 8px; }
 </style>
 </head>
 <body>
@@ -728,6 +786,9 @@ function button(label, title, fn, cls) {
 // Không dùng emoji: glyph màu không đổi màu theo .ok/.bad, rộng theo phông máy, và ô 22px thì lệch tâm.
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ICON_PATHS = {
+  more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+  play: '<path d="M6 4l13 8-13 8Z"/>',
+  compare: '<rect x="3" y="5" width="7" height="14" rx="1"/><rect x="14" y="5" width="7" height="14" rx="1"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   layout: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
@@ -820,6 +881,7 @@ function rows() { return Array.isArray(MODEL.rows) ? MODEL.rows : []; }
 // Đặt trong window rows()→lsGet để harness node (P24a) chích mã thật vẫn chạy được.
 const GRID_FILTER_OPTIONS = [
   ["all",          "Tất cả",           "Hiện mọi bài (trạng thái mặc định)."],
+  ["done",         "Hoàn tất",         "Hoàn tất cả bốn bước, gồm cả bài đã đăng."],
   ["done_posted",  "Xong · Posted",    "B1+B2+B3+B4 đủ (xanh lá) VÀ status = posted (đã đăng báo)."],
   ["done_draft",   "Xong · Draft",     "B1+B2+B3+B4 đủ (xanh lá) VÀ status chưa posted (draft/chưa đăng)."],
   ["running",      "Đang chạy",        "Ít nhất một B đang chạy (ô xanh dương nhấp nháy)."],
@@ -849,11 +911,12 @@ function _stateDone4(row) {
   if (st.b3 !== "done") return false;
   return String(row.b4 || "") === "done";
 }
-function filterPredicate(row) {
+function filterPredicate(row, filter = GRID_FILTER) {
   const st = row.states || {};
   const bad = (["error","stale","missing"].some(k => st.b1===k || st.b2===k || st.b3===k));
   const run = (st.b1==="running" || st.b2==="running" || st.b3==="running");
-  switch (GRID_FILTER) {
+  switch (filter) {
+    case "done":         return _stateDone4(row);
     case "all":          return true;
     case "done_posted":  return _stateDone4(row) && String(row.status || "") === "posted";
     case "done_draft":   return _stateDone4(row) && String(row.status || "") !== "posted";
@@ -879,7 +942,7 @@ function visible() {
   // bị lộn thì lượt vẽ sau so chữ ký và các chỗ đọc rows() đổi theo.
   // P35a: lọc theo GRID_FILTER (trạng thái + status) trước khi search, rồi mới sort.
   const terms = SEARCH.toLowerCase().split(/\s+/).filter(Boolean);
-  let list = rows().filter(filterPredicate);
+  let list = rows().filter(row => filterPredicate(row));
   if (terms.length) {
     list = list.filter(row => {
       const fields = searchFields(row);
@@ -2445,7 +2508,7 @@ function modalNode() {
   const tools = el("div", "mtools");
   if (ref.tab === "b0") {
     const b0flow = flowNote(row, "b0");
-    const b = button(b0flow ? "⏳ " + b0flow : "▶ Trích lại B0",
+    const b = button(b0flow || "Trích lại B0",
       b0flow ? "Việc này đang nằm trong luồng nền — thấy đổi màu ở ô B0 là xong"
         : "Giao luồng nền gọi lại link nguồn để lấy caption + ảnh — chữ bạn sửa tay trong input.txt sẽ không bị đè",
       bb => {
@@ -2454,11 +2517,12 @@ function modalNode() {
         send({ source: "b0_run", id: row.id });
       }, "play");
     if (b0flow) b.disabled = true;
+    else b.prepend(iconNode("refresh"));
     tools.appendChild(b);
   }
   if (["b1", "b2", "b3"].indexOf(ref.tab) >= 0) {
     const stepflow = flowNote(row, ref.tab);
-    const b = button(stepflow ? "⏳ " + stepflow : "▶ Chạy bước này",
+    const b = button(stepflow || "Chạy bước này",
       stepflow ? "Bước này đang ở trong luồng nền — grid sẽ tô lại khi xong"
         : "Giao luồng nền chạy lại " + STEP_TITLE[ref.tab] + " cho " + row.id + " — xong thì modal tự hiện kết quả mới",
       bb => {
@@ -2467,6 +2531,7 @@ function modalNode() {
         send({ source: "run_step", id: row.id, step: ref.tab });
       }, "play");
     if (stepflow) b.disabled = true;
+    else b.prepend(iconNode("play"));
     tools.appendChild(b);
     // provider riêng cho bước này của bài này — chọn tay thì ghi vào story.json, ưu tiên trên mặc định đầu grid
     const names = MODEL.providers || [];
@@ -2644,9 +2709,8 @@ function queueCell(row) {
   const td = el("td", "q");
   const queued = !!row.queued;
   const tip = queued
-    ? "Bỏ khỏi hàng đợi — số này là thứ tự làm (bài bấm trước làm trước). Nếu bài đã được ⚡ giao vào"
-      + " luồng nền mà chưa bắt đầu thì rút luôn; bài ĐANG chạy thì không cắt giữa lượt AI."
-    : "Thêm bài vào hàng đợi — xếp CUỐI, luồng nền làm hết bài trước rồi tới nó (chạy bằng ⚡ Chạy hàng đợi)";
+    ? "Bỏ khỏi hàng đợi. Bước đang chạy sẽ hoàn tất."
+    : "Thêm vào cuối hàng đợi";
   const fn = () => send({ source: queued ? "queue_remove" : "queue_add", id: row.id });
   // P21f: bài CHƯA xếp hàng là dấu cộng SVG; bài đã xếp vẫn hiện CON SỐ thứ tự — đó là dữ liệu, không phải icon.
   td.appendChild(queued ? button(String(row.queue_pos || "·"), tip, fn, "q on") : iconButton("plus", tip, fn, "q"));
@@ -2739,6 +2803,8 @@ function linkCell(row) {
 
 function sourceCell(row) {
   const td = el("td", "src");
+  const caption = String(row.caption || row.topic || "Chưa có caption");
+  td.appendChild(el("span", "summary-only", caption.slice(0, 160)));
   const raw = String(row.source || "");
   if (!raw.trim()) {
     td.appendChild(el("span", "muted", "—"));
@@ -2824,6 +2890,7 @@ function rowClasses(row) {
 // ô có chữ ký đổi, không đụng phần còn lại.
 function idCell(row) {
   const td = el("td", "id", row.id);
+  td.prepend(el("strong", "summary-only", row.topic || "Chưa có chủ đề"));
   td.title = String(row.topic || row.id);
   return td;
 }
@@ -2837,6 +2904,7 @@ function imgCell(row) {
 function statusCell(row) {
   const td = el("td", "status");
   td.appendChild(el("span", row.status === "posted" ? "badge posted" : "badge", row.status || "draft"));
+  td.appendChild(el("small", "summary-only", row.updated || ""));
   return td;
 }
 
@@ -2871,9 +2939,9 @@ function dupCell(row) {
 
 function actCell(row) {
   const td = el("td", "act");
-  td.appendChild(iconButton("layout", "Mở modal xem kết quả từng bước của " + row.id, () => openModal(row.id, "b1"), "act"));
-  td.appendChild(button("⚡", "Chạy đủ pipeline B1 → (B2 ∥ B3)", () => send({ source: "run_all", id: row.id }), "act"));
-  td.appendChild(button("⋮", "Thêm thao tác với " + row.id + " — mở ở trang Tạo bài · đã đăng · hàng đợi · dời vào .trash",
+  td.appendChild(iconButton("layout", "Xem chi tiết " + row.id, () => openModal(row.id, "b1"), "act"));
+  td.appendChild(iconButton("bolt", "Chạy các bước của " + row.id, () => send({ source: "run_all", id: row.id }), "act"));
+  td.appendChild(iconButton("more", "Thao tác khác · " + row.id,
     b => rowMenu(b, row), "act"));
   return td;
 }
@@ -2910,10 +2978,10 @@ function cellSig(row, key) {
   switch (key) {
     case "q": return (row.queued ? "1" : "0") + String(row.queue_pos || "");
     case "id": return String(row.topic || "");
-    case "src": return String(row.source || "");
+    case "src": return JSON.stringify([row.source, row.caption, row.topic]);
     case "steps": return JSON.stringify([row.b0, row.b4, row.states, row.detail, row.b0meta, row.b4meta, row.flow, row.hint, row.b4rec]);
     case "img": return String(row.image || "");
-    case "status": return String(row.status || "");
+    case "status": return JSON.stringify([row.status, row.updated]);
     case "dup": {
       const meta = MODEL.dup_meta || {};
       const best = (MODEL.dup_best || {})[String(row.id)];
@@ -3019,23 +3087,6 @@ function ioTypes() {
 function ioNote(text, cls) { return el("div", "ioline" + (cls ? " " + cls : ""), text); }
 function openIo() { IO_OPEN = true; repaint(); }
 function closeIo() { IO_OPEN = false; repaint(); }
-
-function ioButton() {
-  // Phase-G: icon-only button, badge = số bài chờ B0
-  const todo = Number(ioModel().b0_todo || 0);
-  const tip = "Import · Export — thêm bài từ file/dán chữ hoặc xuất phần đang hiện"
-    + (todo ? " · còn " + todo + " bài chờ trích B0" : "");
-  const wrap = el("div", "newsbtnwrap");
-  const b = iconButton("arrowupdown", tip, () => { if (IO_OPEN) closeIo(); else openIo(); });
-  b.id = "iobtn";
-  wrap.appendChild(b);
-  if (todo > 0) {
-    const badge = el("span", "nbadge", String(todo));
-    badge.id = "iob0badge";
-    wrap.appendChild(badge);
-  }
-  return wrap;
-}
 
 function ioFilePicker() {
   const pick = document.createElement("input");
@@ -3796,7 +3847,8 @@ function searchBox() {
   box.className = "find";
   box.id = "find";
   box.dataset.fid = "search";  // keepView/restoreView nhận ra ô này -> gõ dở không rơi con trỏ
-  box.placeholder = "🔍 tìm id · chủ đề · caption · nguồn · link · status";
+  box.placeholder = "Tìm ID, chủ đề, caption, nguồn…";
+  box.setAttribute("aria-label", "Tìm story");
   box.title = "Lọc ngay trong phần đang hiện, không gọi Python · ↑ ↓ chuyển hàng · Esc để xoá chữ";
   box.value = SEARCH;
   box.addEventListener("input", () => {
@@ -4040,30 +4092,10 @@ function audioModalNode() {
 }
 
 function queueAudioButton() {
-  // Phase-D: icon-only headphone + badge số bài — không text thừa, tooltip đủ nghĩa
-  const ids = queueIds();
-  const wrap = el("span", "newsbtnwrap");
-  const b = iconButton("headphone",
-    ids.length
-      ? "Audio: chọn file tiếng + số giây cho " + ids.length + " bài trong hàng đợi"
-      : "Không có bài nào trong hàng đợi — thêm bằng nút ▶",
-    () => { AUDIO_OPEN = true; paintAudio(); },
-    "act");
+  const b = iconButton("headphone", "Âm thanh hàng đợi",
+    () => { AUDIO_OPEN = true; paintAudio(); }, "act");
   b.id = "b4queueaudio";
-  if (!ids.length) b.disabled = true;
-  wrap.appendChild(b);
-  if (ids.length) {
-    const badge = el("span", "nbadge");
-    badge.id = "b4audiobadge";
-    badge.textContent = ids.length > 99 ? "99+" : String(ids.length);
-    wrap.appendChild(badge);
-  } else {
-    const badge = el("span", "nbadge");
-    badge.id = "b4audiobadge";
-    badge.style.display = "none";
-    wrap.appendChild(badge);
-  }
-  return wrap;
+  return b;
 }
 
 function queueIds() {
@@ -4145,13 +4177,10 @@ function sendDupScan() {
 function dupButton() {
   const meta = dupMeta();
   const wrap = el("span", "dupbtnwrap");
-  const b = iconButton("copy",
-    meta.at
-      ? "Quét lại trùng lặp caption B1 — báo cáo hiện tại: " + meta.pairs + " cặp ≥" + meta.min + "% trong "
-        + meta.with_caption + " caption, quét lúc " + hhmm(meta.at) + "."
-      : "Quét trùng lặp caption B1 — so caption của mọi bài trong workspace, mỗi bài hiện % giống nhất với MỘT bài khác.",
-    () => sendDupScan(), "act");
+  const b = iconButton("compare", meta.at ? "Xem kết quả · " + hhmm(meta.at) : "So sánh caption",
+    () => openDup(""), "act");
   b.id = "dupbtn";
+  b.dataset.scan = String(meta.at || "");
   wrap.appendChild(b);
   if (meta.at) {
     const pairs = Number(meta.pairs || 0);
@@ -4165,7 +4194,8 @@ function dupButton() {
 function dupBand(sim) { return sim >= 90 ? "hi" : sim >= 70 ? "mid" : "low"; }
 
 function dupThrCount(threshold) {
-  return (Array.isArray(DUP && DUP.pairs) ? DUP.pairs : []).filter(p => Number(p.sim || 0) >= threshold).length;
+  return (Array.isArray(DUP && DUP.pairs) ? DUP.pairs : []).filter(p =>
+    Number(p.sim || 0) >= threshold && (!DUP_FOCUS || p.a === DUP_FOCUS || p.b === DUP_FOCUS)).length;
 }
 
 function dupCaptionNode(pair, side) {
@@ -4244,33 +4274,29 @@ function dupModalNode() {
   const overlay = el("div", "overlay dupmodal");
   const modal = el("div", "modal dupmodal");
   const head = el("div", "mhead");
-  head.appendChild(el("span", "mid", "⧉ Trùng lặp caption · " + DUP.pairs_all + " cặp"));
+  head.appendChild(el("span", "mid", "So sánh caption"));
   head.appendChild(helpChip([
-    "So caption B1 (caption.txt) của MỌI bài trong workspace, tính trên TỪ — gộp khoảng trắng, không phân biệt hoa/thường.",
-    "% của một bài = mức giống nhất với MỘT bài khác: đỏ ≥90% (gần như trùng hẳn) · cam 70–89% · vàng 50–69%.",
-    "Chỗ tô vàng là đoạn chữ chung; \"phủ bản ngắn\" cao nghĩa là một caption nằm gần trọn trong bản kia (bị Facebook cắt ngắn).",
-    "Chỉ caption từ " + DUP_MIN_WORDS + " chữ mới đem so — vài chữ giống nhau là chuyện bình thường.",
-    "Quét chỉ ĐỌC file, không sửa gì. Bấm ⧉ trên thanh lưới để quét lại; kết quả giữ tới khi đổi workspace."
+    "So sánh caption từ " + DUP_MIN_WORDS + " từ, bỏ qua hoa thường và khoảng trắng.",
+    "Phần tô sáng là nội dung trùng nhau. Chọn Quét lại sau khi sửa caption."
   ]));
   head.appendChild(iconButton("cross", "Đóng (Esc)", closeDup, "act"));
   modal.appendChild(head);
 
   const bar = el("div", "dupbar");
   bar.appendChild(el("span", "dupsum",
-    DUP.total + " bài · " + DUP.with_caption + " có caption B1 · " + DUP.pairs_all + " cặp ≥" + DUP.min + "%"
-    + (groups.length ? " · " + groups.length + " nhóm" : "")
-    + (DUP.too_short ? " · " + DUP.too_short + " caption quá ngắn" : "")
-    + " · quét " + Number(DUP.seconds || 0).toFixed(2) + "s lúc " + hhmm(DUP.at)));
+    DUP.with_caption + " caption · " + DUP.pairs_all + " cặp"
+    + (DUP.too_short ? " · bỏ qua " + DUP.too_short + " bản ngắn" : "")
+    + " · " + hhmm(DUP.at)));
   const chips = el("span", "dchips");
   [50, 70, 90].forEach(t => {
     const c = el("button", "dchip" + (DUP_THR === t ? " on" : ""), "≥" + t + "% · " + dupThrCount(t));
     c.type = "button";
     c.title = "Chỉ hiện các cặp trùng từ " + t + "% trở lên";
-    c.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); DUP_THR = t; paintDup(); });
+    c.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); DUP_THR = t; DUP_SCROLL = 0; paintDup(); });
     chips.appendChild(c);
   });
   bar.appendChild(chips);
-  bar.appendChild(button("Quét lại", "Quét lại caption B1 của cả workspace — chỉ đọc file, không sửa gì",
+  bar.appendChild(button("Quét lại", "Cập nhật kết quả toàn workspace",
     () => sendDupScan(), "act"));
   modal.appendChild(bar);
 
@@ -4280,20 +4306,19 @@ function dupModalNode() {
     fbox.appendChild(el("span", null, "Đang xem các cặp của " + DUP_FOCUS));
     fbox.appendChild(button("Bỏ lọc", "Hiện lại mọi cặp", () => { DUP_FOCUS = ""; paintDup(); }, "act"));
     body.appendChild(fbox);
-  } else if (groups.length) {
+  } else if (groups.length && DUP_THR === Number(DUP.min || 50)) {
     body.appendChild(el("div", "dupsec", "Nhóm bài trùng nhau · bấm id để lọc"));
     groups.forEach(g => body.appendChild(dupGroupNode(g)));
   }
-  const shown = DUP_FOCUS
-    ? pairs.filter(p => p.a === DUP_FOCUS || p.b === DUP_FOCUS)
-    : pairs.filter(p => Number(p.sim || 0) >= DUP_THR);
+  const shown = pairs.filter(p => Number(p.sim || 0) >= DUP_THR &&
+    (!DUP_FOCUS || p.a === DUP_FOCUS || p.b === DUP_FOCUS));
   body.appendChild(el("div", "dupsec",
-    (DUP_FOCUS ? "Cặp trùng của " + DUP_FOCUS : "Từng cặp — cao nhất trước") + " · " + shown.length
+    (DUP_FOCUS ? "Cặp trùng của " + DUP_FOCUS : "Cặp tương tự") + " · " + shown.length
     + (!DUP_FOCUS && DUP.truncated ? " (còn " + DUP.truncated + " cặp không gửi kèm)" : "")));
   if (!shown.length) {
-    body.appendChild(el("div", "dupsum", DUP_FOCUS
-      ? "Bài này không có cặp nào từ " + DUP.min + "% trở lên."
-      : "Không có cặp nào ≥" + DUP_THR + "% — caption các bài đủ khác nhau."));
+    body.appendChild(el("div", "dupsum", DUP.with_caption - (DUP.too_short || 0) < 2
+      ? "Cần ít nhất 2 caption từ " + DUP_MIN_WORDS + " từ."
+      : "Không có cặp nào đạt " + DUP_THR + "% trong danh sách."));
   } else {
     shown.forEach(p => body.appendChild(dupPairNode(p, !!DUP_FOCUS)));
   }
@@ -4436,16 +4461,10 @@ function newsEnabled() {
 }
 
 function newsButton() {
-  const ids = _newsPubIds();
   const badge = newsBadgeCount();
   const wrap = el("span", "newsbtnwrap");
-  const b = iconButton("globe",
-    newsEnabled()
-      ? "Mở modal News — " + ids.length + " bài trong hàng đợi"
-        + (badge ? " · " + badge + " bài cần đối soát/lỗi" : "")
-      : "Hàng đợi trống — thêm bài bằng nút ▶ rồi mở News",
-    () => { NEWS_OPEN = true; paintNews(); },
-    "act i");
+  const b = iconButton("globe", "Đăng lên website",
+    () => { NEWS_OPEN = true; paintNews(); }, "act");
   b.id = "newsbtn";
   b.disabled = !newsEnabled();
   wrap.appendChild(b);
@@ -4498,13 +4517,10 @@ function newsModalNode() {
   const overlay = el("div", "overlay newsmodal");
   const modal = el("div", "modal newsmodal");
   const head = el("div", "mhead");
-  head.appendChild(el("span", "mid", "🌐 News · " + counts.done + "/" + queueRows.length + " bài"));
+  head.appendChild(el("span", "mid", "Đăng lên website"));
   head.appendChild(helpChip([
-    "Đăng báo lên website: B1 → Title, B2 → Featured Image, B3 → Description.",
-    "P50: nút ảnh B0 trên thanh lưới — BẬT thì bài thiếu ảnh B2 đăng bằng ẢNH B0 ĐẦU TIÊN; có ảnh B2 vẫn ưu tiên B2.",
-    "P41a: việc đăng chạy ở thread nền, tuần tự từng bài; thanh tiến trình lấy mốc THẬT từ Playwright.",
-    "P41c: chỉ thao tác trên bài ĐANG Ở TRONG HÀNG ĐỢI. needs_review + lỗi hiện badge trên icon.",
-    "Dừng = chạy xong bài hiện tại rồi mới dừng — không bao giờ cắt giữa lúc Save."
+    "Tiêu đề lấy từ B1, ảnh từ B2 và nội dung từ B3.",
+    "Khi dừng, hệ thống hoàn tất bài hiện tại trước khi dừng hàng đợi."
   ]));
   head.appendChild(iconButton("cross", "Đóng (Esc)", closeNews, "act"));
   modal.appendChild(head);
@@ -4561,7 +4577,7 @@ function newsModalNode() {
 
   // Login — mở Chromium ở thread riêng, không khóa Streamlit.
   const loginBusy = newsLoginBusy();
-  const loginBtn = button(loginBusy ? "🔐 Đang mở Chromium…" : "🔐 Đăng nhập (Chromium)",
+  const loginBtn = button(loginBusy ? "Đang mở…" : "Đăng nhập",
     "Mở Chromium để đăng nhập website (chỉ cần lần đầu hoặc khi session hết hạn)",
     function() { send({ source: "webpub_login", site: siteSel.value }); },
     "act");
@@ -4574,13 +4590,13 @@ function newsModalNode() {
   const publishableIds = counts.publish;
   if (newsBusy()) {
     const cancelReq = job.cancel_requested === true;
-    const stop = button(cancelReq ? "⏹ Đang dừng sau bài hiện tại…" : "⏹ Dừng sau bài hiện tại",
+    const stop = button(cancelReq ? "Đang dừng…" : "Dừng sau bài này",
       "Bài đang chạy sẽ được chạy cho xong (không cắt giữa Save); các bài sau không bắt đầu.",
       function() { send({ source: "webpub_cancel" }); }, "act");
     stop.disabled = cancelReq;
     left.appendChild(stop);
   } else {
-    const pubBtn = button("🚀 Đăng " + publishableIds.length + " bài",
+    const pubBtn = button("Đăng " + publishableIds.length + " bài",
       "Đăng tuần tự từng bài CHƯA CÓ LINK, đủ B1+B3 và ảnh B2 (hoặc ảnh B0 đầu tiên khi nút ảnh B0 trên thanh lưới đang bật), đang ở trong hàng đợi",
       function() {
         if (!publishableIds.length) return;
@@ -4599,36 +4615,36 @@ function newsModalNode() {
   headedChk.checked = headedChecked();
   headedChk.addEventListener("change", () => { NEWS_HEADED = headedChk.checked; });
   headedWrap.appendChild(headedChk);
-  headedWrap.appendChild(el("span", null, "Hiện trình duyệt khi đăng (chậm hơn, để debug)"));
+  headedWrap.appendChild(el("span", null, "Hiện trình duyệt khi đăng"));
   left.appendChild(headedWrap);
 
   // P50: nói rõ ảnh nào sẽ thành Featured Image — nút bật nằm trên thanh lưới (cạnh nút mở rộng).
   left.appendChild(el("span", "newslbl imgsrc", b0FallbackOn()
-    ? "Ảnh đăng: B2 nếu có — thiếu B2 thì lấy ảnh B0 đầu tiên (nút ảnh B0 đang BẬT)."
-    : "Ảnh đăng: bắt buộc ảnh B2 (bật nút ảnh B0 trên thanh lưới để cho phép dùng ảnh B0 khi thiếu B2)."));
+    ? "Thiếu ảnh B2 sẽ dùng ảnh B0 đầu tiên."
+    : "Cần ảnh B2 để đăng."));
 
   // Việc sửa lỗi — cũng chỉ cho bài đang ở trong hàng đợi.
   if (!newsBusy() && counts.retry.length) {
-    const rb = button("↻ Thử lại " + counts.retry.length + " lỗi",
+    const rb = button("Thử lại " + counts.retry.length + " lỗi",
       "Đưa các bài lỗi về ready rồi đăng lại tuần tự",
       function() { send({ source: "webpub_retry", site: siteSel.value, ids: counts.retry, headed: headedChecked() }); }, "act");
     left.appendChild(rb);
   }
   if (!newsBusy() && counts.reconcile.length) {
-    const cb = button("🔎 Đối soát " + counts.reconcile.length + " bài",
+    const cb = button("Đối soát " + counts.reconcile.length + " bài",
       "Mở Posts, tìm lại link của bài đã Save nhưng chưa lấy được URL — KHÔNG tạo bài mới",
       function() { send({ source: "webpub_reconcile", site: siteSel.value, ids: counts.reconcile, headed: headedChecked() }); }, "act");
     left.appendChild(cb);
   }
   if (!newsBusy() && counts.reviewIds.length) {
-    const nb = button("🆕 Cho đăng mới " + counts.reviewIds.length + " bài",
+    const nb = button("Cho đăng mới " + counts.reviewIds.length + " bài",
       "CHỈ dùng khi anh đã kiểm tra website: bài cũ có thể đã tồn tại, đăng mới sẽ tạo bài thứ hai",
       function() { NEWS_CONFIRM_NEW = true; NEWS_CONFIRM_IDS = counts.reviewIds.slice(); paintNews(); }, "act");
     left.appendChild(nb);
   }
   // P49: Đăng lại hàng loạt cho các bài ĐÃ CÓ LINK (republish) — chọn bằng checkbox ở cột phải
   if (!newsBusy() && counts.doneIds.length) {
-    const repubBtn = button("↻ Đăng lại " + counts.doneIds.length + " bài",
+    const repubBtn = button("Đăng lại " + counts.doneIds.length + " bài",
       "Tạo bài MỚI trên website cho TẤT CẢ bài đã có link (đã chọn hoặc toàn bộ) — link cũ lưu vào history",
       function() {
         const ids = NEWS_SELECTED_IDS.length ? NEWS_SELECTED_IDS.slice() : counts.doneIds.slice();
@@ -4642,8 +4658,7 @@ function newsModalNode() {
   if (NEWS_CONFIRM_NEW && NEWS_CONFIRM_IDS.length) {
     const confirm = el("div", "nconfirm");
     confirm.appendChild(el("span", null,
-      "⚠ " + NEWS_CONFIRM_IDS.length + " bài đang needs_review — lần Save trước CÓ THỂ đã tạo bài trên website. "
-      + "Cho đăng mới sẽ tạo bài THỨ HAI. Chỉ tiếp tục khi anh đã kiểm tra website và chắc bài cũ không tồn tại."));
+      NEWS_CONFIRM_IDS.length + " bài có thể đã đăng. Hãy kiểm tra website để tránh đăng trùng."));
     const acts = el("div", "nacts");
     acts.appendChild(button("Tôi hiểu — đăng mới", "Tạo bài mới và lưu lần đăng cũ vào history",
       function() {
@@ -4667,21 +4682,11 @@ function newsModalNode() {
     left.appendChild(progRow);
   }
 
-  // Thống kê nhanh
-  left.appendChild(el("span", "newslbl",
-    "Tổng " + queueRows.length + " · sẵn sàng " + counts.ready + " · đang lưu " + counts.saving
-    + " · xử lý " + counts.processing + " · cần đối soát " + counts.review
-    + " · lỗi " + counts.error + " · xong " + counts.done));
   body.appendChild(left);
 
   // ---- CỘT PHẢI: chip lọc + từng bài (state sống + stage thật) ----
   const right = el("div", "newscol right");
-  const summary = el("span", "newslbl");
-  summary.textContent =
-    "Tổng: " + ids.length + " · " +
-    "xong " + counts.done + " · đang lưu " + counts.saving + " · xử lý " + counts.processing +
-    " · cần đối soát " + counts.review + " · lỗi " + counts.error + " · sẵn sàng " + counts.ready;
-  right.prepend(summary);
+
   const filters = el("div", "newsfilters");
   const chips = [["all", "Tất cả " + ids.length], ["ready", "Chờ đăng " + (counts.ready + counts.processing)],
                  ["review", "Cần đối soát " + (counts.review + counts.saving)],
@@ -4716,7 +4721,7 @@ function newsModalNode() {
         if (chk.checked) NEWS_SELECTED_IDS.add(sid);
         else NEWS_SELECTED_IDS.delete(sid);
         const btn = document.getElementById("news_republish_bulk");
-        if (btn) btn.textContent = "↻ Đăng lại " + NEWS_SELECTED_IDS.size + " bài";
+        if (btn) btn.textContent = "Đăng lại " + NEWS_SELECTED_IDS.size + " bài";
       };
       line1.appendChild(chk);
     }
@@ -4760,23 +4765,23 @@ function newsModalNode() {
     const acts = el("div", "nacts");
     const idle = !newsBusy();
     if (s.publish && idle) {
-      acts.appendChild(button("🚀 Đăng", "Đăng riêng bài này", function() {
+      acts.appendChild(button("Đăng", "Đăng riêng bài này", function() {
         NEWS_TARGET_IDS = [sid];
         send({ source: "webpub_start", site: siteSel.value, ids: [sid], headed: headedChecked() });
       }, "nbtn"));
     }
     if (s.retry && idle) {
-      acts.appendChild(button("↻ Thử lại", "Đưa bài về ready và đăng lại", function() {
+      acts.appendChild(button("Thử lại", "Đưa bài về ready và đăng lại", function() {
         send({ source: "webpub_retry", site: siteSel.value, ids: [sid], headed: headedChecked() });
       }, "nbtn"));
     }
     if (s.reconcile && idle) {
-      acts.appendChild(button("🔎 Đối soát", "Tìm lại link trên Posts, không tạo bài mới", function() {
+      acts.appendChild(button("Đối soát", "Tìm lại link trên Posts, không tạo bài mới", function() {
         send({ source: "webpub_reconcile", site: siteSel.value, ids: [sid], headed: headedChecked() });
       }, "nbtn"));
     }
     if (s.review && idle) {
-      acts.appendChild(button("🆕 Đăng mới", "CẢNH BÁO: có thể tạo bài trùng — modal sẽ hỏi lại", function() {
+      acts.appendChild(button("Đăng mới", "CẢNH BÁO: có thể tạo bài trùng — modal sẽ hỏi lại", function() {
         NEWS_CONFIRM_NEW = true; NEWS_CONFIRM_IDS = [sid]; paintNews();
       }, "nbtn"));
       const inp = document.createElement("input");
@@ -4794,7 +4799,7 @@ function newsModalNode() {
       }, "nbtn"));
     }
     if (s.republish && idle) {
-      acts.appendChild(button("↻ Đăng lại", "Tạo bài MỚI trên website — link cũ được lưu vào history", function() {
+      acts.appendChild(button("Đăng lại", "Tạo bài MỚI trên website — link cũ được lưu vào history", function() {
         send({ source: "webpub_republish", id: sid, site: siteSel.value, headed: headedChecked() });
       }, "nbtn"));
     }
@@ -4869,7 +4874,7 @@ function fillUsageTip() {
   const t = usageTipNode();
   const accounts = usageAccounts();
   t.textContent = "";
-  t.appendChild(el("div", "uhead", "⚡ Hạn mức Codex — còn lại (đọc từ máy, không gọi mạng)"));
+  t.appendChild(el("div", "uhead", "Hạn mức Codex còn lại"));
   if (!accounts.length) {
     t.appendChild(el("div", "unote", "Chưa có bộ Codex CLI nào (hoặc chưa đăng nhập lần nào) — thêm ở Cấu hình ▸ Providers."));
     return;
@@ -5093,10 +5098,7 @@ function syncWsButton() {
 }
 
 function queueButton() {
-  // P21g: nhãn ngắn "Bắt đầu: N" — chữ "N bài" không thêm thông tin nào mà chiều ngang thanh nút thì
-  // có (P21f đã đổi các nút icon, bước này chỉ siết chữ). Con số vẫn là phần tử quan trọng nhất.
-  // Phase-D: rút ngắn label — icon ▶ + số bài, tooltip vẫn đầy đủ
-  const b = button("▶ 0", "Chạy tuần tự các bài đã vào hàng đợi, theo đúng thứ tự #. Chọn nhiều hàng (Ctrl/Shift-click) rồi kéo lên vùng thả để xếp/bỏ hàng loạt.", () => {
+  const b = button("", "Chạy hàng đợi", () => {
     const ids = queueIds();
     if (ids.length) send({ source: "batch_run", ids });
   });
@@ -5108,17 +5110,17 @@ function queueButton() {
 function queueMarkPostedButton() {
   // P41f: đánh dấu TẤT CẢ bài trong hàng đợi = posted một lần — icon check, có loading
   // P51: pill đổi NGAY trong lúc chờ server (optimisticPosted) — không còn cảm giác "bấm rồi đợi".
-  const title = "Đánh dấu TẤT CẢ bài đang có cờ queued là 'Đã đăng' (status = posted) — không thể hoàn tác, dùng cẩn thận.";
+  const title = "Đánh dấu đã đăng";
   const b = iconButton("check", title, () => {
     if (b.dataset.loading === "1") return; // đang loading
     const ids = queueIds();
     const count = ids.length;
     if (!count) return;
-    if (!confirm("Đánh dấu TẤT CẢ " + count + " bài trong hàng đợi = posted?\nHành động này không thể hoàn tác.")) return;
+    if (!confirm("Đánh dấu cả " + count + " bài trong hàng đợi là đã đăng?\nHành động này không thể hoàn tác.")) return;
     optimisticPosted(ids);  // P51: đổi ngay trên lưới, khỏi đợi lượt quét lại folder
     b.dataset.loading = "1";
     b.classList.add("loading");
-    b.title = "Đã đánh dấu " + count + " bài = posted — server đang ghi file…";
+    b.title = "Đang cập nhật " + count + " bài…";
     send({ source: "mark_posted_queue" });
   }, "qmp");
   b.id = "queuemarkposted";
@@ -5129,7 +5131,7 @@ function queueMarkPostedButton() {
 function errorsButton() {
   // Phase-D: icon alerttri + badge số lỗi — không text thừa
   const wrap = el("span", "newsbtnwrap");
-  const b = iconButton("alerttri", "Đánh dấu mọi bài đang lỗi (kể cả treo, mất file) để chạy lại một loạt",
+  const b = iconButton("alerttri", "Thêm bài lỗi vào hàng đợi",
     () => send({ source: "queue_add_errors" }));
   b.id = "queueerr";
   b.disabled = true;
@@ -5275,7 +5277,43 @@ function syncModal() {
   if (old) old.replaceWith(fresh); else root.appendChild(fresh);
 }
 
+function updateQuickFilters() {
+  const toolbar = document.getElementById("quickbar");
+  if (!toolbar) return;
+  toolbar.querySelectorAll("[data-quick]").forEach(button => {
+    const key = button.dataset.quick;
+    const count = key === "all" ? rows().length : rows().filter(row => filterPredicate(row, key)).length;
+    button.textContent = button.dataset.label + "  " + count;
+    button.setAttribute("aria-pressed", String(key === GRID_FILTER));
+  });
+}
+let summaryView = true;
+function quickBar() {
+  const bar = el("div", "quickbar");
+  bar.id = "quickbar";
+  for (const [key, label] of [["all","Tất cả"],["running","Đang chạy"],["error","Cần xem lại"],["done","Hoàn tất"]]) {
+    const button = el("button", "quick");
+    button.type = "button";
+    button.dataset.quick = key;
+    button.dataset.label = label;
+    button.addEventListener("click", () => {
+      _gridFilterSave(key);
+      CURSOR = "";
+      repaint();
+    });
+    bar.appendChild(button);
+  }
+  bar.appendChild(searchBox());
+  const transfer = el("button", "transfer", "Import / Export");
+  transfer.type = "button";
+  const todo = Number(ioModel().b0_todo || 0);
+  if (todo) transfer.title = todo + " bài chờ B0";
+  transfer.addEventListener("click", () => openIo());
+  bar.appendChild(transfer);
+  return bar;
+}
 function syncStats() {
+  updateQuickFilters();
   const s = JSON.stringify(MODEL.summary || {});
   if (s === LAST_SUMMARY) return;
   LAST_SUMMARY = s;
@@ -5286,49 +5324,38 @@ function syncStats() {
 }
 
 function updateBar() {
+  const dup = document.getElementById("dupbtn");
+  if (dup && dup.dataset.scan !== String(dupMeta().at || "")) dup.parentElement.replaceWith(dupButton());
   const q = document.getElementById("queuerun");
   if (q) {
     const ids = queueIds();
     q.disabled = ids.length === 0;
-    // Phase-D: nhãn ngắn ▶ N
-    q.textContent = "▶ " + ids.length;
-    q.title = "Chạy cả " + ids.length + " bài trong hàng đợi theo thứ tự # — từng B một, "
-      + "nhiều bài cùng lúc nếu có nhiều bộ rảnh. "
-      + "B nào đã xanh lá (xong) được BỎ QUA, không ghi đè.";
+    q.replaceChildren(iconNode("play"), "Chạy " + ids.length);
+    q.title = ids.length ? "Chạy " + ids.length + " bài, bỏ qua bước đã xong" : "Hàng đợi trống";
+    q.setAttribute("aria-label", q.title);
   }
   const mp = document.getElementById("queuemarkposted");
   if (mp) {
     const ids = queueIds();
     const wasLoading = mp.dataset.loading === "1";
     mp.disabled = ids.length === 0 || wasLoading;
-    const title = "Đánh dấu TẤT CẢ " + ids.length + " bài đang có cờ queued là 'Đã đăng' (status = posted) — không thể hoàn tác, dùng cẩn thận.";
+    const title = ids.length ? "Đánh dấu đã đăng · cả " + ids.length + " bài" : "Hàng đợi trống";
     mp.title = title;
     mp.setAttribute("aria-label", title);
   }
-  // Phase-D: queueAudioButton là wrap, nút con có id b4queueaudio, badge có id b4audiobadge
   const ab = document.getElementById("b4queueaudio");
   if (ab) {
     const ids = queueIds();
     ab.disabled = ids.length === 0;
-    ab.title = ids.length
-      ? "Audio: chọn file tiếng + số giây cho " + ids.length + " bài trong hàng đợi"
-      : "Không có bài nào trong hàng đợi — thêm bằng nút ▶";
-    const badge = document.getElementById("b4audiobadge");
-    if (badge) {
-      if (ids.length) {
-        badge.textContent = ids.length > 99 ? "99+" : String(ids.length);
-        badge.style.display = "";
-      } else {
-        badge.style.display = "none";
-      }
-    }
+    ab.title = ids.length ? "Chọn âm thanh · " + ids.length + " bài" : "Hàng đợi trống";
+    ab.setAttribute("aria-label", ab.title);
   }
   // Phase-D: errorsButton là wrap, nút con có id queueerr, badge có id queueerrbadge
   const e = document.getElementById("queueerr");
   if (e) {
     const n = errorCount();
     e.disabled = n === 0;
-    e.title = n ? "Đánh dấu " + n + " bài đang lỗi (kể cả treo, mất file) để chạy lại một loạt" : "Chưa có bài nào đang lỗi";
+    e.title = n ? "Thêm " + n + " bài lỗi vào hàng đợi" : "Không còn bài lỗi ngoài hàng đợi";
     e.setAttribute("aria-label", e.title);
     const badge = document.getElementById("queueerrbadge");
     if (badge) {
@@ -5350,7 +5377,11 @@ function updateBar() {
   if (b0b) paintB0Fallback(b0b);
   // P41c: nút News chỉ tắt khi hàng đợi trống VÀ không có lượt đăng/login nào đang chạy
   const nb = document.getElementById("newsbtn");
-  if (nb) nb.disabled = !newsEnabled();
+  if (nb) {
+    nb.disabled = !newsEnabled();
+    nb.title = nb.disabled ? "Hàng đợi trống" : "Đăng lên website";
+    nb.setAttribute("aria-label", nb.title);
+  }
   // P43a: workspace khác vừa bắt đầu/kết thúc -> nút hiện/ẩn ngay ở nhánh vá từng ô
   syncOtherWs();
   // P44b: tên workspace trên nút đổi ngay khi vừa chuyển
@@ -5482,25 +5513,24 @@ function render(args, force) {
   let table = null;
   const root = document.getElementById("root");
   root.textContent = "";
-  const wrap = el("div", "wrap" + (expandedMode() ? " expanded" : ""));
+  const wrap = el("div", "wrap" + (expandedMode() ? " expanded" : "") + (summaryView ? " summary" : ""));
 
   const bar = el("div", "bar");
   // Phase-B: helper tạo separator giữa các nhóm nút
   function barSep() { return el("span", "bar-sep"); }
   bar.appendChild(wsSwitchButton());  // P44b: đổi workspace ngay trong lưới (đứng đầu: đang mở cái gì)
   bar.appendChild(barSep());
-  bar.appendChild(searchBox());
+  wrap.appendChild(quickBar());
   bar.appendChild(filterButton());  // P35a: lọc trạng thái cạnh ô tìm (P41h: hiện lại — chỉ ẩn selectbox ngoài grid)
   bar.appendChild(dupButton());  // P52: quét trùng lặp caption B1 — bấm mới chạy, cạnh nút lọc
   bar.appendChild(refreshButton());  // P21h: nút nhịp đọc folder — trước đây là st.toggle đứng NGOÀI lưới
   bar.appendChild(barSep());
-  bar.appendChild(queueAudioButton());  // P27a: chọn file tiếng + giây cho hàng đợi
-  bar.appendChild(newsButton());  // P28a: modal News — đăng báo lên website
-  bar.appendChild(ioButton());  // P22b: import/export nằm cạnh ô tìm — không còn mục native nào nữa
-  bar.appendChild(barSep());
   bar.appendChild(queueButton());
-  bar.appendChild(queueMarkPostedButton());  // P41f: đánh dấu cả hàng đợi = posted
   bar.appendChild(errorsButton());
+  bar.appendChild(queueMarkPostedButton());
+  bar.appendChild(barSep());
+  bar.appendChild(queueAudioButton());
+  bar.appendChild(newsButton());
   bar.appendChild(barSep());
   bar.appendChild(expandButton());
   bar.appendChild(b0FallbackButton());  // P50: ảnh B0 toàn cục — cạnh nút mở rộng
@@ -5515,10 +5545,19 @@ function render(args, force) {
   sel.hidden = true;
   sel.title = "Ctrl/Cmd-click để thêm/bớt từng hàng · Shift-click để chọn cả khoảng · kéo lên vùng thả để xếp/bỏ hàng loạt";
   bar.appendChild(sel);
+  const density = el("button", "density", summaryView ? "Đủ cột" : "Thu gọn");
+  density.type = "button";
+  density.title = "Chuyển giữa bảng tóm tắt và bảng đầy đủ có chỉnh độ rộng cột";
+  density.addEventListener("click", () => {
+    summaryView = !summaryView;
+    LAST_TBODY = null;
+    repaint();
+  });
+  bar.appendChild(density);
   wrap.appendChild(bar);
 
   if (!rows().length) {
-    wrap.appendChild(el("div", "empty", "Workspace này chưa có story nào (hoặc bộ lọc đang che hết) — mở trang Tạo bài, hoặc bấm nút phễu cạnh ô tìm đổi bộ lọc."));
+    wrap.appendChild(el("div", "empty", "Chưa có story. Tạo mới hoặc nhập từ file."));
   } else if (!full.length) {
     const fopt = GRID_FILTER_OPTIONS.find(o => o[0] === GRID_FILTER);
     const filtPart = GRID_FILTER === "all" ? ""
@@ -5535,7 +5574,8 @@ function render(args, force) {
     table.appendChild(group);
     const head = el("tr");
     COLS.forEach(c => {
-      const th = el("th", c.key + (c.align === "c" ? " c" : ""), c.label);
+      const labels = {src:"Nội dung", steps:"Pipeline", status:"Trạng thái"};
+      const th = el("th", c.key + (c.align === "c" ? " c" : ""), (summaryView && labels[c.key]) || c.label);
       if (c.tip) th.title = c.tip;
       const grip = el("span", "grip");
       grip.title = "Kéo để đổi độ rộng cột — nhớ theo workspace này";
@@ -5559,6 +5599,7 @@ function render(args, force) {
   // P21h: dòng hướng dẫn dưới đáy đã bỏ theo anh — mọi giải thích giờ nằm ở chỗ nó giải thích
   // (title của từng nút, tip của từng cột, dấu "?" trong modal), không còn block chữ dài nào nữa.
   root.appendChild(wrap);
+  updateQuickFilters();
   unmarkSent();
   const modal = modalNode();  // vẽ sau grid: modal có thể xin nội dung/ảnh ngay trong lần render này
   if (modal) root.appendChild(modal);

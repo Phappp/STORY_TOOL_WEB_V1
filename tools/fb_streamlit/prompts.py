@@ -47,6 +47,25 @@ def prompt_context(post, caption_override=None) -> dict:
     }
 
 
+TOKEN_PATTERN = re.compile(r"<[^<>\n]{1,40}>|\{[^{}\n]{1,40}\}")
+
+
+def preset_warnings(caption, image, seo):
+    """Advisory only. Templates without tokens still use gen_prompt's fallback."""
+    warnings = []
+    for label, template, expected in (
+        ("Caption", caption, ("CAPTION CŨ", "DỮ LIỆU")),
+        ("Ảnh", image, ("CAPTION MỚI TẠO",)),
+        ("SEO", seo, ("CAPTION MỚI TẠO", "DỮ LIỆU")),
+    ):
+        if not template.strip():
+            continue
+        tokens = {_norm_token(t) for t in TOKEN_PATTERN.findall(template)}
+        if not any(_norm_token(key) in tokens for key in expected):
+            warnings.append(label + " thiếu " + " hoặc ".join(f"`<{key}>`" for key in expected))
+    return warnings
+
+
 def gen_prompt(template: str, ctx: dict, extra_fallback: str = "") -> str:
     """Thay <TOKEN>/{TOKEN} trùng tên với khóa ngữ cảnh; không có token -> nối khối dữ liệu cuối prompt."""
     replaced = False
@@ -60,7 +79,7 @@ def gen_prompt(template: str, ctx: dict, extra_fallback: str = "") -> str:
                 return str(value or "")
         return m.group(0)
 
-    out = re.sub(r"<[^<>\n]{1,40}>|\{[^{}\n]{1,40}\}", repl, template)
+    out = TOKEN_PATTERN.sub(repl, template)
     if not replaced:
         out = out + "\n\n---\n" + ctx["dữ liệu"] + extra_fallback
     return out

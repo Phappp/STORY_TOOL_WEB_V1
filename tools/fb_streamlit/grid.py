@@ -175,38 +175,29 @@ def workspace_bar(ctx: ga.Ctx) -> None:
         ctx.shared_preset = None
         pid = None
 
-    # Tên preset đang chọn để hiện trên label expander
     preset_name = str(ctx.presets[pid]["name"]) if pid in ctx.presets else "chưa chọn"
-    # Tóm tắt provider đang chọn cho label expander
-    def _prov_summary(step: str) -> str:
-        sel = st.session_state.get(PROV_KEYS[step]) or []
-        if not sel:
-            return "⚠ chưa chọn"
-        return "·".join(str(n)[:10] for n in sel[:2]) + ("…" if len(sel) > 2 else "")
+    missing = [step.upper() for step in ("b1", "b2", "b3")
+               if not st.session_state.get(PROV_KEYS[step])]
+    if not names:
+        expander_label = "Workspace · Chưa có provider"
+    elif missing:
+        expander_label = f"Workspace · Chọn provider cho {', '.join(missing)}"
+        if pid not in ctx.presets:
+            expander_label += " và chọn preset"
+    else:
+        expander_label = f"Workspace · Đã chọn 3 bước · Preset: {preset_name}"
 
-    b1s = _prov_summary("b1")
-    b3s = _prov_summary("b3")
-    expander_label = f"⚙ Workspace · B1: {b1s}  B3: {b3s}  · Preset: {preset_name}"
-
-    with st.expander(expander_label, expanded=not bool(names)):
+    with st.expander(expander_label, expanded=False):
         if note:
             st.caption(note)
 
         if not names:
             st.warning("Chưa có provider nào — mở **Cấu hình ▸ Providers** để thêm.")
         else:
-            st.markdown(
-                "<div style='font-size:11px;color:#5a7499;text-transform:uppercase;"
-                "letter-spacing:.06em;margin-bottom:4px'>🔁 Pipeline chạy batch (B1 / B2 / B3)</div>",
-                unsafe_allow_html=True,
-            )
+            st.caption("Provider theo bước")
             _PIPELINE_HELP = (
-                "Bài chưa chọn riêng thì bước này chạy bằng những provider đặt ở đây. "
-                "Nhiều bộ = chia việc song song: mỗi bộ chỉ chạy MỘT bài một lúc, "
-                "bộ đang bận thì bài tiếp nhảy sang bộ kế đang rảnh (thứ tự = thứ tự anh xếp). "
-                "Bỏ trống = bước đó CHƯA CÓ provider — bấm chạy sẽ báo lỗi. "
-                "Chọn ở đây (cả workspace) hoặc ghi đè riêng trong modal từng bài."
-                f" Lưu trong `{ga.PREFS_FILE}`."
+                "Mỗi bước cần ít nhất một provider. Chọn nhiều provider để chạy song song. "
+                "Cấu hình riêng của story được ưu tiên."
             )
 
             # Hàng header
@@ -591,10 +582,10 @@ def runner_line(snap: dict) -> str:
     chiếm và còn bao nhiêu việc chờ, nếu không anh không biết 150 bài đang chạy tới đâu.
     """
     if snap.get("paused"):
-        head = f"⏸ Luồng nền đang DỪNG — {snap['queued']} việc chờ"
-        return head + (f" (việc đang chạy vẫn chạy tới khi xong: {snap['current']})" if snap["running"] else "")
+        head = f"Tạm dừng · {snap['queued']} việc chờ"
+        return head + (f" · Đang hoàn tất {snap['current']}" if snap["running"] else "")
     if not snap["busy"]:
-        return f"Luồng nền đang trống — {snap['done']}/{snap['total']} bài vừa xong."
+        return f"Đã xử lý {snap['done']}/{snap['total']} bài."
     slots = snap.get("slots") or {}
     if slots:
         run = ", ".join(f"{name}→{label}" for name, label in list(slots.items())[:3])
@@ -1012,13 +1003,18 @@ def show_log() -> None:
     """
     last = st.session_state.get(LOG_KEY)
     if not last:
-        st.caption("Chưa có request nào trong phiên này — bấm ▶/⚡ hay copy là dòng mới hiện ở đây.")
+        st.empty()
         return
     head = last["lines"][0]
     n = len(last["lines"])
-    with st.expander(f"{last['at']} · {head[:90]}{'…' if len(head) > 90 else ''}"
-                     + (f" (+{n - 1} dòng)" if n > 1 else ""),
-                     key="grid_log_box", expanded=True):
+    if n == 1 and len(head) <= 100:
+        st.caption(f"{last['at']} · {head}")
+        return
+    if all("chưa chọn provider" in line.lower() for line in last["lines"]):
+        label = "Chưa chọn provider · Kiểm tra cấu hình workspace"
+    else:
+        label = head[:60] + ("…" if len(head) > 60 else "")
+    with st.expander(f"{last['at']} · {label} · {n} dòng", key="grid_log_box", expanded=False):
         for line in last["lines"]:
             st.caption("· " + line)
 
@@ -1374,19 +1370,7 @@ def video_form(ctx: ga.Ctx) -> None:
 
 
 def render(ctx: ga.Ctx) -> None:
-    st.subheader("Grid story")
-    st.markdown(NO_DIM_CSS, unsafe_allow_html=True)
-    # Phase-A: đồng bộ nền Streamlit với palette Pro Dark của grid component
-    _SAAS_CSS = (
-        "<style>"
-        ".stApp { background: #09101e !important; }"
-        "section[data-testid='stSidebar'] { background: #09101e !important; }"
-        ".stApp header { background: #09101e !important; border-bottom: 1px solid #1e2d42 !important; }"
-        "div[data-testid='stDecoration'] { display: none !important; }"
-        "</style>"
-    )
-    st.markdown(_SAAS_CSS, unsafe_allow_html=True)
-    st.caption(f"Workspace: `{ctx.root}` — mỗi ô là file thật trong folder story (`caption.txt`, `image.png`, `seo.md`).")
+    st.html(NO_DIM_CSS)
     refresh_state(ctx.root)  # P21h: không còn widget ở đây — chỉ nạp prefs của workspace vừa mở
     pending_mode = st.session_state.pop("grid_mode_pending", None)  # nút ↩ trong bảng chẩn đoán: đổi TRƯỚC khi radio sinh ra
     if pending_mode:
