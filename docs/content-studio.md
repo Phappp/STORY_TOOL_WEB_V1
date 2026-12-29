@@ -14,20 +14,20 @@ Trong thư mục gốc StoryTool trên Windows, dùng môi trường Python đã
 
 ## Từ story đến lịch
 
-1. Tại **Stories**, mở menu từng dòng và chọn **Lập lịch Facebook**. Có thể chọn story đã lưu trong **Tạo story**, hoặc chọn **Kho nguồn → Ren Muse → Tạo story và mở lịch** để chép caption tập 1 và MP4 vào một story mới.
-2. Chọn Trang trong phạm vi, caption, nhãn AI, định dạng, ngày và giờ Việt Nam. Caption Facebook được lưu riêng. Feed chữ và ảnh chỉ có thể lưu nháp vì trình đăng gốc chưa hỗ trợ.
-3. Với Reel, video B4 phải khớp tệp xuất Muse đã xác minh trong kho gốc. Chọn **Xem trước** để kiểm tra lại. **Xác nhận lịch** cho phép đăng thật. Hủy trong **Lịch đăng** khi bài chưa được giao. Muốn đổi lịch đã duyệt, hủy rồi duyệt lại.
-4. Máy chủ Streamlit phải chạy và đã được mở ít nhất một lần. Trình xử lý kiểm tra lịch mỗi 10 giây, lần lượt từng bài. Nếu lịch trễ quá 60 giây trước khi giao, phải duyệt lại. Khi nhiều bài cùng đến hạn, tác vụ trước có thể làm lượt sau quá giờ. Lịch Windows của Autopost vận hành riêng.
-5. Mở **Lịch sử** để xem kết quả. Với bài chưa rõ kết quả, tìm mã `studio-...`, chọn dòng, **Xác minh**, rồi **Đọc lại kết quả** trong lịch. Khi trạng thái chưa xác định, hệ thống giữ khóa chống gửi trùng. Nếu máy dừng trước khi tạo thư mục bài, kiểm tra thủ công trước khi xử lý bản ghi bị kẹt.
-6. Cấu hình sao lưu riêng cho tệp `DATA/content-studio.sqlite3` trong home StoryTool. Tệp chứa nội dung duyệt và đường dẫn tới media. Giữ nguyên cả video gốc và bản B4 đến khi đăng xong. Tránh dùng hai máy cho cùng một tài khoản.
+1. Mở **Kho story** để lọc caption B1, ảnh B2 hoặc video B4 trong workspace. Chọn dòng và bấm **Lập lịch**. Có thể mở cùng hộp thoại từ menu của từng dòng **Stories**, từ **Fanpage** hoặc từ **Lịch đăng**.
+2. Chọn Trang đang hoạt động. Sửa caption trong hộp thoại chỉ thay bản Facebook. Định dạng mặc định ưu tiên Reel, sau đó ảnh và cuối cùng là chữ. Reel dùng trình duyệt và hồ sơ FBPageManager. Nếu muốn bình luận và gắn link khi đạt ngưỡng, nhập cả hai trong phần mở rộng.
+3. Bấm **Xem trước**, kiểm tra Trang, nội dung, file và giờ Việt Nam. **Lưu nháp** giữ bản riêng. **Xác nhận lịch** cho phép đăng thật. Bật **Đăng ngay sau khi duyệt** để giao ở lượt kiểm tra kế tiếp. Không có chức năng tự lấy bài ngoài workspace.
+4. **Autopost** phân lần lượt tối đa 30 story đã chọn cho các Trang, có khoảng nghỉ theo tài khoản và hạn mức theo ngày. Duyệt toàn bộ danh sách một lần. Nếu có xung đột lúc lưu thì cả lô chưa được duyệt. Khi tới giờ, mỗi bài vẫn phải qua kiểm tra quyền, hạn mức, tài khoản, thời gian và nội dung file. Hoạt động ở ngoài Studio cũng có thể làm hết hạn mức.
+5. Lịch đã duyệt lưu ở `DATA/content-studio.sqlite3` trong home StoryTool. Sao lưu cả tệp đó và workspace. Lịch được tạo theo cơ chế nguồn cũ cần duyệt lại. Hủy lịch trước khi giao nếu muốn đổi. Studio kiểm tra 10 giây một lần khi máy chủ đã mở. Bài đến trễ hơn 60 giây chuyển thành quá giờ, kể cả khi đang bận xử lý bài trước.
+6. **Bảo trì → Chạy bù và thử lại** mở lại từng bài bị chặn hoặc quá giờ để duyệt. Nếu chưa rõ kết quả, tra mã `studio-…` trong **Lịch sử**, dùng **Xác minh**, sau đó chọn **Đồng bộ kết quả**. Nếu chưa có mã bài hoặc bị ngắt trước khi có kết quả, đối chiếu thủ công trên Trang. Không tự giao lại bài đang đối soát.
 
-## Phạm vi
+## Kết nối và tác vụ nền
 
-- **Workspace và Sản xuất** giữ nguyên bộ xử lý B0–B4, Providers, âm thanh, Website, lưới, hàng đợi và preset. Có thể khôi phục folder trong thùng rác nếu ID còn trống.
-- **Facebook** đọc profiles, phạm vi Trang, trạng thái và bài từ các tệp cục bộ. Có xác nhận trước khi quét, đổi hồ sơ, phân bổ nguồn, xác minh, gỡ hoặc đăng bài. Bảng số liệu phản ánh lần ghi gần nhất của FBPageManager. Bấm chuông để đọc lại.
-- **Tự động hóa** hỗ trợ kho, bổ sung Orbit, đồng bộ Muse, đăng một lượt, chu kỳ, lịch Windows, Follow-up, hai bộ ngưỡng và chọn ứng viên Auto Repost. Chạy thử của công cụ gốc vẫn có thể mở trình duyệt hoặc ghi nhật ký.
-- **Hệ thống** có báo cáo và xuất JSON, các lệnh Dashboard Orbit, thử Telegram, chạy bù GPM, sao lưu và khôi phục tệp Follow-up. Cần kiểm tra log của công cụ gốc kể cả khi lệnh kết thúc bình thường. Bản đóng gói có thể chứa thông tin riêng tư.
-- **Khám phá** là mục lục. Việc sửa bài đã đăng bị khóa trong FBPageManager. Release bộ lỗi, dọn và di chuyển kho, cấu hình bí mật, chẩn đoán bằng script tùy ý và quản lý thay đổi mã vẫn do công cụ gốc đảm nhiệm. Không chạy lệnh tự sửa mã hoặc tự đồng bộ Git từ màn hình này. Các lệnh Dashboard phụ thuộc phiên bản và cấu hình của công cụ gốc.
+- Reel đi từ video B4 qua trình duyệt của tài khoản quản lý. Studio lưu dấu vết ở `pages/<slug>/posts/studio-<id>/post.json` sau khi nhận lịch. Giữ nguyên media đến khi xong. Các cờ chặn, phạm vi Trang, checkpoint và khóa tài khoản vẫn áp dụng.
+- Bài chữ và ảnh cần Page ID, biến môi trường `FB_GRAPH_VERSION` dạng `vNN.0` phù hợp ứng dụng Meta và `FB_PAGE_TOKEN_<PageID>` tương ứng trước khi khởi động. Token cần quyền cho thao tác trên Trang. Thiếu cấu hình vẫn lưu được nháp. Studio đối chiếu danh tính Trang trước khi gửi. Page API trong bản này không gắn nhãn AI. Chỉ hỗ trợ sửa bài chữ đã xác minh qua Page API. Không mở lệnh sửa Reel đang bị khóa trong FBPageManager.
+- **Bảo trì** có tùy chọn tạo hoặc gỡ lịch nền Windows riêng cho Studio, mỗi phút kiểm tra các lịch đã duyệt. **Follow-up** có tùy chọn mỗi giờ cho từng Trang. Tác vụ cần máy bật, phiên Windows đã đăng nhập và các biến môi trường cần thiết của tài khoản Windows. Tắt tác vụ Windows không hủy lịch đã duyệt trong Studio. Lịch Windows bên ngoài Studio độc lập.
+- **Follow-up** chỉ xử lý Reel StoryTool đã xác minh. Chạy thử không ghi nhận số liệu hay bình luận. **Đăng lại** xếp theo lượt xem, kiểm tra ngưỡng, độ mới số liệu, thời gian nghỉ và số lần đăng lại. Chỉ chọn bản gốc trên chính Trang đã đăng.
+- **Đồng bộ** hỗ trợ đối soát, cấu hình Telegram và gửi thông báo. **Bảo trì** có sao lưu, đóng gói và thao tác Git trên FBPageManager. Các thao tác gửi, cập nhật và chạy nền cần xác nhận riêng. Chỉ dùng máy chủ loopback tin cậy.
 
 ## Kiểm thử cô lập
 

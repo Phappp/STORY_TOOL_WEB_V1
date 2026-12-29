@@ -4445,8 +4445,8 @@ _p21d_cols = _p21d_fe.split("const COLS = [")[1].split("\n];")[0]
 _p21d_bar = _p21d_fe.split('const bar = el("div", "bar");')[1].split('const cnt = el("span", "count"')[0]
 _p21d_update = _p21d_fe.split("function updateBar")[1].split("\n}")[0]
 _p21d_act = _p21d_fe.split("function actCell")[1].split("\n}")[0]
-check("P21d cột pick biến mất khỏi COLS (còn 8 cột) và không còn CSS th.pick/td.pick nào",
-      '"pick"' not in _p21d_cols and _p21d_cols.count("{ key:") == 8
+check("P21d đúng thứ tự 9 cột gồm trùng lặp, không có cột pick",
+      re.findall(r'\{ key: "(\w+)"', _p21d_cols) == "q id src steps img status dup link act".split()
       and "td.pick" not in _p21d_fe and "pickCell" not in _p21d_fe)
 check("P21d không còn MỘT dấu vết nào của bộ chọn: PICKED, boxes[], #pickall, 'chọn tất cả', batchButton, "
       "'Chạy đã chọn' — để lại chữ lạc là grid hứa một nút không còn",
@@ -4456,7 +4456,7 @@ check("P21d cellNode/cellSig/rowNode/patchCells không còn nhánh 'pick' nào �
       "(vá theo index cột mà chữ ký còn tính ô đã xóa là ô lệch hàng loạt)",
       all(s not in _p21d_fe for s in ('if (key === "pick")', 'case "pick":', 'c.key === "pick"')))
 check("P21d ⚡ THEO DÒNG vẫn còn y nguyên (run_all cho riêng bài đó) — bỏ batch chứ không bỏ cửa chạy một bài",
-      'send({ source: "run_all", id: row.id })' in _p21d_act and '"⚡"' in _p21d_act)
+      'send({ source: "run_all", id: row.id })' in _p21d_act and 'iconButton("bolt",' in _p21d_act)
 check("P21d ▶ hàng đợi vẫn là đường batch (batch_run) và là CHỖ DUY NHẤT gửi nó — Python không phải sửa gì",
       _p21d_fe.count('send({ source: "batch_run", ids })') == 1
       and 'send({ source: "batch_run", ids })' in _p21d_fe.split("function queueButton")[1].split("\n}")[0])
@@ -4464,27 +4464,14 @@ check("P21d updateBar không còn early-return theo #batch — chữ ▶/⚠ ph�
       "(quên bỏ cái chốt này là hai nút còn lại đứng im mãi)",
       '"#batch"' not in _p21d_update and 'getElementById("queuerun")' in _p21d_update
       and 'getElementById("queueerr")' in _p21d_update and "return;" not in _p21d_update.split("if (q)")[0])
-def _append_calls(segs):
-    # thứ tự bar.appendChild(X()) trong bar — so theo CHỖ GỌI, không theo định nghĩa hàm (chú thích
-    # "P28a: modal News..." chứa từ newsButton làm index() khớp nhầm định nghĩa, không khớp call).
-    out = []
-    for name in ("wsSwitchButton", "filterButton", "refreshButton", "queueAudioButton", "newsButton", "ioButton",
-                 "queueButton", "queueMarkPostedButton", "errorsButton", "expandButton", "usageButton",
-                 "otherWsButton", "statsBar"):
-        out.append(segs.index("bar.appendChild(" + name + "()"))
-    return out
-check("P21d thanh nút đúng thứ tự tìm · lọc (P35a) · nhịp đọc (P21h) · import · ▶ · ⚠ · ✓ hàng đợi · mở rộng · stats; "
-      "P27a thêm nút '🎧 Chọn file + giây' (queue audio) trước ioButton; "
-      "P28a thêm nút News (globe); P29a thêm nút hạn mức Codex (usage) giữa mở rộng và stats; "
-      "P41f thêm nút '✓ Đã đăng hàng đợi' sau ▶ Bắt đầu; "
-      "P41h giữ nút phễu 'Lọc bài' trong bar (chỉ ẩn selectbox NGOÀI grid); "
-      "P43a thêm nút workspace khác đang chạy (otherWsButton) cạnh usage, tự ẩn khi không có ai chạy "
-      "P44b thêm nút đổi workspace (wsSwitchButton) ở đầu thanh; P50 thêm nút ảnh B0 (b0FallbackButton) cạnh nút mở rộng — "
-      "19 bar.appendChild (wsSwitchButton + searchBox + 13 nút + 4 separator + statsBar), không ô chọn tất cả",
-      _p21d_bar.count("bar.appendChild(") == 19
-      and "pickAll" not in _p21d_bar
-      and "filterButton" in _p21d_bar
-      and _append_calls(_p21d_bar) == sorted(_append_calls(_p21d_bar)))
+check("P21d thanh nhanh có tìm kiếm + nhập xuất, thanh thao tác theo nhóm và thứ tự",
+      re.findall(r'bar.appendChild\((\w+)\(\)', _p21d_bar) ==
+      ("wsSwitchButton barSep filterButton dupButton refreshButton barSep queueButton errorsButton "
+       "queueMarkPostedButton barSep queueAudioButton newsButton barSep expandButton b0FallbackButton "
+       "usageButton otherWsButton statsBar").split()
+      and "wrap.appendChild(quickBar())" in _p21d_bar
+      and "bar.appendChild(searchBox())" in _p21d_fe.split("function quickBar()")[1].split("\n}")[0]
+      and "pickAll" not in _p21d_bar)
 check("P21d prefs cột cũ còn mang khóa 'pick' cũng vô hại: bề rộng dựng theo COLS (không phải theo file) "
       "và tổng chiều ngang tính từ COLS — khóa lạc không được nở lưới ra một cột ma",
       "COLS.forEach(c => { out[c.key] = Math.max(c.min, Number(saved[c.key]) || c.w); });" in _p21d_fe
@@ -4566,9 +4553,9 @@ check("P21f nút MỘT MÌNH không còn là emoji: cột Link (copy · bút) ·
       and 'b.setAttribute("aria-label", title);' in _p21f_icon_btn
       and 'a.setAttribute("aria-label", title);' in _p21f_icon_link)
 check("P21f bài ĐÃ xếp hàng vẫn hiện CON SỐ thứ tự bằng chữ (P10a: nhãn phải nói đúng trạng thái) — "
-      "chỉ ô CHƯA xếp mới là dấu cộng; hai tooltip cũ (xếp CUỐI / rút thật) giữ nguyên từng chữ",
+      "chỉ ô chưa xếp là dấu cộng và tooltip phân biệt hai hành động",
       'button(String(row.queue_pos || "·"), tip, fn, "q on")' in _p21f_queue
-      and "＋" not in _p21f_queue and "xếp CUỐI" in _p21f_queue and "rút luôn" in _p21f_queue)
+      and "＋" not in _p21f_queue and "Thêm vào cuối hàng đợi" in _p21f_queue and "Bỏ khỏi hàng đợi" in _p21f_queue)
 check("P21f flash trên nút icon: ✓/✕ là SVG check/cross (không phải glyph chữ) và restore về ĐÚNG ICON "
       "GỐC — ghi textContent rồi khôi phục '' thì ô 22px sẽ thành ô TRỐNG sau 1,4 giây",
       'const old = b.dataset.icon ? iconNode(b.dataset.icon) : b.textContent;' in _p21f_flash
@@ -4588,20 +4575,17 @@ check("P21f ô bấm không teo theo icon: nút icon flex-center + nút .act t�
       and "button.b.act { min-width:26px; }" in _p21f_css
       and "button.ln { width:22px;" in _p21f_css and "button.b.ico { width:26px;" in _p21f_css
       and "button.q { min-width:28px;" in _p21f_css)
-check("P21f KHÔNG lan sang nút CÓ CHỮ (⚡ · ⋮ · 💾 · 🔤 · 📥): những chỗ đó chữ là nội dung, "
-      "thu gọn nhãn là việc P21g — hai việc tách nhau để mỗi lần đổi một thứ "
-      "(▶/⚠ từ P21g mang số kiểu 'Bắt đầu: N', vẫn là nút chữ chứ không thành icon)",
-      'button("⚡", "Chạy đủ pipeline' in _p21f_act and 'button("⋮"' in _p21f_act
-      and 'button("▶ Bắt đầu: 0"' in _p21f_fe and 'button("⚠ Xếp lỗi: 0"' in _p21f_fe
-      and 'button("💾 Lưu"' in _p21f_fe and 'button("🔤"' in _p21f_fe
-      and 'button("📥 Import · Export"' in _p21f_fe)
+check("P21f icon chi tiết, chạy và menu vẫn nối đúng thao tác của từng dòng",
+      re.findall(r'iconButton\("(\w+)"', _p21f_act) == ["layout", "bolt", "more"]
+      and 'openModal(row.id, "b1")' in _p21f_act and "rowMenu(b, row)" in _p21f_act
+      and 'source: "run_all", id: row.id' in _p21f_act)
 check("P21f chữ hướng dẫn không còn gọi một glyph không còn trên nút: tip cột Link · header cột # · "
       "thẻ Link · dấu ? modal đều nói bằng TÊN VIỆC (nút copy / nút bút). P21h bỏ nốt dòng hint cuối lưới "
       "nên nhân chứng cuối là CHÍNH title của nút bảng, không phải một đoạn chữ mô tả nó",
       "📋 = copy" not in _p21f_fe and "☰ mở modal" not in _p21f_fe and "↗ = mở" not in _p21f_fe
       and "🗑 Dời folder" not in _p21f_fe and "bấm ＋ trước" not in _p21f_fe
       and "nút copy = nguyên văn link" in _p21f_fe
-      and 'iconButton("layout", "Mở modal xem kết quả' in _p21f_fe)
+      and 'iconButton("layout", "Xem chi tiết ' in _p21f_fe)
 check("P21f màu báo THẬT SỰ hiện — lỗi cũ đo được: flash có gắn .ok/.bad nhưng `button.b` khai báo SAU, "
       "cùng specificity nên color/background/border không đổi một chút (rgb(199,213,229) cả hai trạng thái); "
       "giờ selector hai lớp .b thắng, và nét vẽ currentColor nên tích/cross lên xanh/càng cua",
@@ -4624,23 +4608,19 @@ _p21g_exp = _p21g_fe.split("function expandButton(")[1].split("\n}")[0]
 _esc_i = _p21g_fe.index('document.addEventListener("keydown", e => {')
 _p21g_esc = _p21g_fe[_esc_i:_p21g_fe.index("\n});", _esc_i)]
 
-check("P21g '▶ Bắt đầu N bài' -> '▶ Bắt đầu: N' — chữ 'bài' không thêm thông tin nào; đo thật trong harness "
-      "file:// cùng payload 2 bài: nút 104 px -> 85 px. Nhãn CHẾT (lúc dựng) và nhãn SỐNG (updateBar) phải "
-      "cùng một khuôn, nếu không hai kiểu đọc xen kẽ nhau trên cùng một nút",
-      'button("▶ Bắt đầu: 0"' in _p21g_q
-      and 'q.textContent = "▶ Bắt đầu: " + ids.length;' in _p21g_update
-      and '"▶ Bắt đầu " + ids.length + " bài"' not in _p21g_fe)
-check("P21g '⚠ Xếp N bài lỗi vào hàng đợi' -> '⚠ Xếp lỗi: N' — nút dài nhất thanh, đo thật 178 px -> 81 px; "
-      "tooltip vẫn nói đủ việc (đo được: title khi N=2 là 'Đánh dấu 2 bài đang lỗi (kể cả treo, mất file) …')",
-      'button("⚠ Xếp lỗi: 0"' in _p21g_err
-      and 'e.textContent = "⚠ Xếp lỗi: " + n;' in _p21g_update
-      and '"⚠ Xếp " + n + " bài lỗi vào hàng đợi"' not in _p21g_fe
-      and 'Đánh dấu " + n + " bài đang lỗi' in _p21g_update)
+check("P21g nút chạy có icon, số bài và nhãn hỗ trợ đọc",
+      'b.id = "queuerun"' in _p21g_q
+      and 'q.replaceChildren(iconNode("play"), "Chạy " + ids.length)' in _p21g_update
+      and 'q.setAttribute("aria-label", q.title)' in _p21g_update)
+check("P21g xếp lỗi hiển thị badge và nhãn mô tả đầy đủ",
+      'iconButton("alerttri"' in _p21g_err and 'b.id = "queueerr"' in _p21g_err
+      and 'badge.textContent = n > 99 ? "99+" : String(n)' in _p21g_update
+      and 'e.setAttribute("aria-label", e.title)' in _p21g_update)
 check("P21g rút nhãn KHÔNG rút mất trạng thái thật: số vẫn lấy từ hàng đợi/lỗi của server và nút vẫn "
       "disabled khi 0 (label 'Xếp lỗi: 0' mà bấm được là hứa một việc không có)",
       "const ids = queueIds();" in _p21g_update and "const n = errorCount();" in _p21g_update
       and "q.disabled = ids.length === 0;" in _p21g_update and "e.disabled = n === 0;" in _p21g_update
-      and 'e.title = n ? "Đánh dấu' in _p21g_update and '"Chưa có bài nào đang lỗi"' in _p21g_update)
+      and 'e.title = n ? "Thêm' in _p21g_update and '"Không còn bài lỗi ngoài hàng đợi"' in _p21g_update)
 check("P21g updateBar phải chạy ở CẢ HAI nhánh vẽ — nhánh vá tại chỗ (P8i) lẫn nhánh dựng lại. Thiếu ở nhánh "
       "dựng lại thì 'Bắt đầu: 0' sẽ nằm im tới tận tick sau dù hàng đợi đã có bài (đo harness: payload 2 bài, "
       "label lần vẽ đầu = '▶ Bắt đầu: 2')",
@@ -4669,10 +4649,9 @@ check("P21g chữ hướng dẫn không gọi glyph đã mất: ⛢/🗗 không 
       and '"Mở rộng: grid chiếm kín cửa sổ' in _p21g_exp
       and 'Đang mở rộng kín cửa sổ — bấm để thu lại' in _p21g_exp
       and 'el("div", "hint"' not in _p21g_fe)
-check("P21g dừng đúng chỗ: chỉ ba nhãn trên thanh nút + một nút icon. ⚡ theo dòng · ⋮ menu · 💾 Lưu · 🔤 · "
-      "📥 Import · Export · số thứ tự ở cột # vẫn là CHỮ thật (P10a: nhãn phải nói đúng việc đang làm)",
-      'button("⚡", "Chạy đủ pipeline' in _p21g_fe and 'button("⋮"' in _p21g_fe
-      and 'button("💾 Lưu"' in _p21g_fe and 'button("📥 Import · Export"' in _p21g_fe
+check("P21g giữ nút lưu, nhập xuất và số thứ tự dạng chữ",
+      '() => commit()' in _p21g_fe and 'el("button", "transfer", "Import / Export")' in _p21g_fe
+      and 'transfer.addEventListener("click", () => openIo())' in _p21g_fe
       and 'button(String(row.queue_pos || "·")' in _p21g_fe)
 # --- hết P21g ---
 
@@ -5583,12 +5562,11 @@ try:
           _p18f_src.count('codex_home_for(_field(provider, "name"))') == 2
           and all("codex_home" not in (Path(__file__).resolve().parent / f).read_text(encoding="utf-8")
                   for f in ("grid.py", "grid_actions.py", "steps.py")))
-    check("P18h chữ cũ phải biến mất khỏi MỌI màn: không còn 'chưa nối nhà này vào đường chạy' trong "
-          "providers.py lẫn cảnh báo ⚠ trong app.py — nếu còn là hai màn đang nói hai sự thật khác nhau; "
-          "màn Provider phải KHẲNG ĐỊNH ⚡/▶ chạy bằng chính nhà của bộ (P45b giữ nguyên câu đó)",
+    check("P18h Provider hiện tài khoản của đúng hồ sơ đang dùng",
           "chưa nối nhà này vào đường chạy" not in _p18f_src
-          and "⚠ đường chạy ⚡/▶ vẫn dùng home mặc định" not in _p18f_app_src
-          and "⚡/▶ của bộ này chạy bằng chính nhà đó" in _p18f_app_src)
+          and 'home = prov.codex_home_for(r["name"])' in _p18f_app_src
+          and '_ident = prov.codex_identity(home)' in _p18f_app_src
+          and 'controls.caption(f"Codex · {account}"' in _p18f_app_src)
 finally:
     prov.subprocess = _REAL_SUB_P18H
     prov._codex_bin = _REAL_BIN_P18H
@@ -6438,17 +6416,16 @@ try:
           and _p25a_col_w.options[0] in (None, "— không ghép tiếng —")
           and _p25a_col_w.value == "Nhac ket"
           and float(_p25a_secs_w.value) == 25)
-    check("P25a tab có ô ffmpeg + 3 nút ffmpeg + ô tạo bộ + bảng file thật; dòng đầu tab phải nói ĐÚNG "
-          "trạng thái HÔM NAY: ghép đã chạy thật TRONG modal B4 VÀ TRONG hàng đợi/⚡ (P25c) — nhãn mà còn "
-          "'sẽ nằm ở P25b' là nói chưa làm cái đã làm, và anh không dám bấm (cả hai chiều đều sai)",
-          any(w.key == "aud_ff_path" for w in at_a.text_input)
+    library = AppTest.from_string("import app; app.page_audio(None)", default_timeout=40).run()
+    next(b for b in library.button if b.label == "Tạo collection").click().run()
+    check("P25a cấu hình có FFmpeg, thư viện riêng có tạo/xóa bộ, tải file, hướng dẫn ghép B4",
+          not library.exception
+          and any(w.key == "aud_ff_path" for w in at_a.text_input)
           and {"aud_ff_save", "aud_ff_test", "aud_ff_clear"} <= {b.key for b in at_a.button}
-          and any(b.key == "aud_del_col" for b in at_a.button)
-          and any(w.key == "aud_new_name" for w in at_a.text_input)
-          and len(at_a.file_uploader) >= 1
-          and any("P25c" in (w.value or "") and "đã chạy thật" in (w.value or "")
-                  and "sẽ nằm" not in (w.value or "") for w in at_a.warning)
-          and any("THÊM hay BỚT file" in (w.value or "") for w in at_a.warning))
+          and any(b.key == "aud_del_col" for b in library.button)
+          and any(w.key == "aud_new_name" for w in library.text_input)
+          and any(w.key == "aud_up" for w in library.file_uploader)
+          and any("modal B4" in w.value and "ghép B4 sau B3" in w.value for w in library.warning))
     if _p25a_secs_w is not None:
         _p25a_secs_w.set_value(30).run()
     check("P25a kéo ô số rồi BỎ ĐÓ thì file prefs chưa đổi (còn 25) — một nút một việc: chỉ 💾 Lưu mới "
@@ -7259,13 +7236,11 @@ try:
           and {a["declared"] for a in _p45b_acc} == {False, True})
 
     _p45b_app = (Path(__file__).resolve().parent / "app.py").read_text(encoding="utf-8")
-    check("P45b app: thêm provider codex_cli là tự cấp nhà riêng; bộ đang DÙNG CHUNG nhà thì cảnh báo "
-          "+ nút '🏠 Cấp nhà riêng cho bộ này'; đầu trang Provider đếm 'N nhà / M bộ' để trả lời ngay "
-          "câu 'đang dùng được bao nhiêu tài khoản Codex'",
+    check("P45b tạo hồ sơ riêng, cảnh báo dùng chung, hiển thị số hồ sơ Codex",
           "prov.codex_ensure_home(name.strip())" in _p45b_app
-          and "Cấp nhà riêng cho bộ này" in _p45b_app
-          and "DÙNG CHUNG nhà với" in _p45b_app
-          and "nhà / {len(_codex_rows)} bộ" in _p45b_app
+          and "Tạo hồ sơ riêng" in _p45b_app
+          and "Dùng chung hồ sơ với" in _p45b_app
+          and "hồ sơ / {len(_codex_rows)} bộ" in _p45b_app
           and "prov.codex_identity(home)" in _p45b_app)
 finally:
     paths.env_path = _p45b_env_real
@@ -7949,7 +7924,7 @@ try:
           and '"needs_review"' in _p27a_fe
           and "nurl" in _p27a_fe
           and "Cần đối soát" in _p27a_fe
-          and 'right.prepend(summary)' in _p27a_fe)
+          and 'modal.appendChild(overall)' in _p27a_fe)
     _p41a_nr = (Path(__file__).resolve().parent / "news_runner.py").read_text(encoding="utf-8")
     check("P31a/P41a lỗi trước khi publish_one kịp đánh dấu `saving` vẫn ghi "
           "web_publish.state=error để preview hiện đúng (nay ở runner nền)",
@@ -7957,8 +7932,8 @@ try:
           and 'pub.get("state") not in ("saving", "needs_review", "done")' in _p41a_nr)
     check("P31a modal News tự cập nhật khi grid đang mở: nhánh patchCells gọi paintNews() "
           "trước restoreView/finishCopy nên cột phải đổi đúng theo state LIVE mới nhận",
-          ("syncModal();\n    syncIo();\n    if (NEWS_OPEN) paintNews();\n    restoreView(view);"
-           in _p27a_fe))
+          re.search(r"syncModal\(\);\s+syncIo\(\);\s+if \(NEWS_OPEN\) paintNews\(\);"
+                    r"[^{}]*?restoreView\(view\);\s+finishCopy\(\);", _p27a_fe))
     check("P31a modal News hiển thị 'Xử lý…' khi B1/B2/B3 đang chạy (chưa đủ đăng): "
           "nhánh anyRunning (b1/b2/b3 == running) → cls=processing + 'B1–B3 đang chạy' + counter xử lý",
           'anyRunning' in _p27a_fe
@@ -7968,7 +7943,7 @@ try:
           and '"Xử lý…"' in _p27a_fe
           and 'ioline ok", "B1–B3 đang chạy — chưa đăng được' in _p27a_fe
           and '.newsitem .nstate.processing' in _p27a_fe
-          and 'xử lý " + counts.processing' in _p27a_fe)
+          and 'counts.ready + counts.processing' in _p27a_fe)
     _p32a_wp = (Path(__file__).resolve().parent / "web_publisher.py").read_text(encoding="utf-8")
     check("P32a web publisher ẩn Chromium khi xử lý: browser_context/publish_one/reconcile_auto "
           "mặc định headed=False (headless), riêng login thủ công vẫn headed=True để thao tác đăng nhập",
@@ -7990,7 +7965,7 @@ try:
           and 'elif source == "webpub_republish":' in _p32b_ga
           and ("nrebtn" in _p27a_fe or "nbtn" in _p27a_fe)
           and "webpub_republish" in _p27a_fe
-          and "↻ Đăng lại" in _p27a_fe
+          and 'button("Đăng lại", "Tạo bài MỚI' in _p27a_fe
           and "publishableIds" in _p27a_fe)
 finally:
     paths.data_dir = _p27a_dd
@@ -8056,7 +8031,7 @@ check("P41b modal News: thanh % tổng (done/total), elapsed/site/bài đang ch�
       and "NEWS_SITE" in _p41_fe and "NEWS_FILTER" in _p41_fe and "NEWS_SCROLL" in _p41_fe
       and "NEWS_CURRENT" in _p41_fe
       and "nstagebar" in _p41_fe and "newsItemOf" in _p41_fe
-      and "Dừng sau bài hiện tại" in _p41_fe
+      and "Dừng sau bài này" in _p41_fe
       and "webpub_cancel" in _p41_fe
       and "Cho đăng mới" in _p41_fe and "webpub_new_post" in _p41_fe
       and "webpub_link" in _p41_fe and "Đối soát" in _p41_fe)
@@ -8210,7 +8185,7 @@ check("P33b frontend: ioRefusalCard() + IO_REF + response handler 'refusal_scan'
       and "kind === \"refusal_scan\") IO_REF = r" in _p33b_fe
       and '(IO_REF || {}).refused' in _p33b_fe
       and "Quét từ chối AI" in _p33b_fe
-      and "left.appendChild(ioRefusalCard())" in _p33b_fe)
+      and "body.appendChild(ioRefusalCard())" in _p33b_fe)
 # --- hết P33b ---
 
 # --- P34a: dịch B1/B3 sang tiếng Việt (chỉ hiện UI, không ghi file) + ô "Dịch" đầu grid ---
@@ -8255,14 +8230,14 @@ check("P35a frontend: icon funnel + GRID_FILTER_OPTIONS (7 mức: all/done_poste
       and '"waiting"' in _p35a_fe
       and "const FILTER_KEY = \"fbgrid:filter:v1\"" in _p35a_fe)
 check("P35a frontend: filterPredicate + _stateDone4 (Xong = đủ 4 B gồm B4) + openFilterMenu; P41h giữ nút phễu trong bar",
-      "function filterPredicate(row)" in _p35a_fe
+      "function filterPredicate(row, filter = GRID_FILTER)" in _p35a_fe
       and "function _stateDone4(row)" in _p35a_fe
       and "function filterButton()" in _p35a_fe
       and "function openFilterMenu(anchor)" in _p35a_fe
       and "String(row.b4 || \"\") === \"done\"" in _p35a_fe)
 check("P35a frontend: visible() chạy filterPredicate trước sort + listSigOf theo GRID_FILTER + "
       "countText nêu bộ lọc hiện tại + nút filterButton đứng cạnh ô tìm trong bar",
-      "rows().filter(filterPredicate)" in _p35a_fe
+      "rows().filter(row => filterPredicate(row))" in _p35a_fe
       and "GRID_FILTER" in _p35a_fe.split("function listSigOf")[1].split("function isTypingIn")[0]
       and "[lọc: " in _p35a_fe
       and "bar.appendChild(filterButton())" in _p35a_fe)

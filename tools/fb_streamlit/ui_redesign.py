@@ -29,7 +29,7 @@ VIEW_LABELS = {
     "pages": "Fanpage",
     "calendar": "Lịch đăng",
     "history": "Lịch sử",
-    "stock": "Kho nguồn",
+    "stock": "Kho story",
     "auto": "Autopost",
     "follow": "Follow-up",
     "repost": "Auto Repost",

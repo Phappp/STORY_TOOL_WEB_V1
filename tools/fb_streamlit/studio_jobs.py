@@ -1,6 +1,7 @@
 """A separate local calendar. Approval snapshots never change the story or the existing DB."""
 
 import hashlib
+import importlib.util
 import json
 import re
 import sqlite3
@@ -8,6 +9,7 @@ import time
 import uuid
 from contextlib import closing, contextmanager
 from datetime import timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 import stories
@@ -34,27 +36,28 @@ def digest(path):
         return h.hexdigest()
 
 
-def prepare(root, ws, sid, slug, kind, caption, at, ai, original=""):
-    if kind not in ("feed", "photo", "reel") or not caption.strip():
-        raise ValueError("Cần caption và định dạng hợp lệ.")
-    p = data.page(root, slug)
+def content(ws, sid, kind, caption):
     folder = stories.story_dir(ws, sid)
+    if not folder.is_dir() or not caption.strip() or kind not in ("feed", "photo", "reel"):
+        raise ValueError("Cần story, caption và định dạng hợp lệ.")
     file = {"feed": None, "photo": stories.image_of, "reel": stories.video_of}[kind]
-    media = file(ws, sid) if file else None
-    if file and (not media or not data.visible(media, folder)):
+    if file is None:
+        return "", hashlib.sha256(caption.strip().encode()).hexdigest()
+    media = file(ws, sid)
+    if not media or not data.visible(media, folder) or not media.stat().st_size:
         raise ValueError("Story chưa có tệp phù hợp.")
-    fingerprint = digest(media) if media else ""
-    source = media
-    if kind == "reel" and original:
-        source = Path(original).resolve()
-        settings = data.read(root / "config/settings.json")
-        roots = [root / "library"]
-        if settings.get("local_sources_dir"):
-            roots.append(Path(settings["local_sources_dir"]).expanduser())
-        if not any(data.visible(source, r) for r in roots) or source.suffix.lower() != ".mp4":
-            raise ValueError("Chọn MP4 gốc trong kho đã cấu hình.")
-        if digest(source) != fingerprint:
-            raise ValueError("Video kho khác nội dung B4.")
+    return str(media), digest(media)
+
+
+def prepare(root, ws, sid, slug, kind, caption, at, ai, *, comment="", link="", repost=""):
+    p = data.page(root, slug)
+    media, fingerprint = content(ws, sid, kind, caption)
+    if link and not comment.strip():
+        raise ValueError("Nhập bình luận đầu tiên để theo dõi và gắn link.")
+    if len(comment.split()) > 1000:
+        raise ValueError("Bình luận tối đa 1.000 từ.")
+    if link and not re.fullmatch(r"https?://[^\s]+", link):
+        raise ValueError("Link bài đầy đủ cần bắt đầu bằng https:// hoặc http://.")
     return {
         "id": uuid.uuid4().hex,
         "state": "draft",
@@ -70,10 +73,50 @@ def prepare(root, ws, sid, slug, kind, caption, at, ai, original=""):
         "caption": caption.strip(),
         "at": int(at) // 60 * 60,
         "ai": bool(ai),
-        "media": str(media or ""),
-        "source": str(source or ""),
+        "media": media,
+        "source": "sstorytool",
+        "comment": comment.strip(),
+        "link": link,
+        "repost": repost,
         "digest": fingerprint,
     }
+
+
+@lru_cache(maxsize=4)
+def repost_rules(root):
+    spec = importlib.util.spec_from_file_location("studio_rules", root / "tools/auto_repost.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def repost_reason(s, p, root=None):
+    rules = repost_rules(root or data.manager())
+    page = s.pages[p["slug"]]
+    copies = [
+        x
+        for x in s.posts
+        if x["slug"] == p["slug"]
+        and x.get("repost_root") == p["folder"]
+        and x.get("status") in ("posted", "deleted")
+    ]
+    last = max((x.get("posted_at", "") for x in copies), default="")
+    cfg = rules.page_settings(page)[1]
+    result = rules.evaluate(
+        p,
+        str(page.get("page_id") or p["slug"]),
+        cfg,
+        repost_count=len(copies),
+        last_repost_at=rules.parse_time(last) if last else None,
+    )
+    if not result["eligible"]:
+        return result["message"]
+    threshold = s.settings.get("repost_threshold") or {"views": 20000, "comments": 10, "mode": "any"}
+    stats = p.get("followup") or {}
+    checks = [(stats.get(k) or 0) >= threshold[k] for k in ("views", "comments") if threshold.get(k)]
+    if checks and not (all if threshold.get("mode") == "all" else any)(checks):
+        return "Chưa đạt ngưỡng chung"
+    return ""
 
 
 def check(root, job):
@@ -87,18 +130,29 @@ def check(root, job):
         job["url"],
     ):
         raise ValueError("Định danh Trang hoặc máy quản lý đã thay đổi.")
+    if job.get("source") != "sstorytool":
+        raise ValueError("Lịch cũ cần duyệt lại với nguồn StoryTool.")
+    ws = Path(job["workspace"])
+    if content(ws, job["sid"], job["kind"], job["caption"]) != (job["media"], job["digest"]):
+        raise ValueError("Nội dung đã thay đổi. Cần duyệt lại.")
     if job["kind"] != "reel":
-        raise ValueError("Facebook hiện chỉ hỗ trợ Reel. Feed lưu dưới dạng nháp.")
-    media = stories.video_of(Path(job["workspace"]), job["sid"])
-    if (
-        not media
-        or str(media) != job["media"]
-        or not data.visible(media, media.parent)
-        or digest(media) != job["digest"]
-    ):
-        raise ValueError("Video B4 đã thay đổi. Cần duyệt lại.")
-    if job["source"] != job["media"] and digest(Path(job["source"])) != job["digest"]:
-        raise ValueError("Video gốc đã thay đổi.")
+        from studio_graph import credentials
+
+        credentials(job["page_id"])
+    if job.get("repost"):
+        original = data.story_post(root, job["slug"], job["repost"])
+        if (
+            original.get("status") != "posted"
+            or not original.get("verified")
+            or original.get("story_id") != job["sid"]
+            or original.get("workspace") != job["workspace"]
+            or original.get("digest") != job["digest"]
+            or original.get("repost_root")
+        ):
+            raise ValueError("Bản gốc không còn khớp với story được chọn.")
+        original.update(slug=job["slug"], folder=job["repost"])
+        if reason := repost_reason(data.snapshot(root), original, root):
+            raise ValueError(reason)
 
 
 def validate_source(root, job):
@@ -131,35 +185,52 @@ def save(path, job):
 def _insert(path, job, state):
     with store(path) as c:
         c.execute("BEGIN IMMEDIATE")
-        if state == "planned":
-            for row in c.execute(
-                "SELECT * FROM schedule WHERE state IN ('planned','running','review','sent')"
+        _write(c, job, state)
+
+
+def _write(c, job, state):
+    if state == "planned":
+        for row in c.execute(
+            "SELECT * FROM schedule WHERE state IN ('planned','running','review','sent')"
+        ):
+            old = json.loads(row["body"])
+            if old["manager"] != job["manager"]:
+                continue
+            same = old["slug"] == job["slug"]
+            if same and old["at"] // 60 == job["at"] // 60:
+                raise ValueError("Trang đã có lịch cho khung giờ này.")
+            if old["digest"] == job["digest"] or (old["workspace"], old["sid"]) == (
+                job["workspace"],
+                job["sid"],
             ):
-                old = json.loads(row["body"])
-                if old["manager"] != job["manager"]:
+                if same and job.get("repost") and row["state"] == "sent":
                     continue
-                if old["digest"] == job["digest"]:
-                    raise ValueError("Video đã được giao hoặc đang chờ đăng.")
-                if old["slug"] == job["slug"] and (
-                    old["at"] == job["at"]
-                    or (old["workspace"], old["sid"]) == (job["workspace"], job["sid"])
-                ):
-                    raise ValueError("Trang đã có lịch cho story hoặc khung giờ này.")
-        exists = c.execute("SELECT state FROM schedule WHERE id=?", (job["id"],)).fetchone()
-        if exists and exists["state"] != "draft":
-            raise ValueError("Lịch đã thay đổi.")
-        c.execute(
-            "INSERT OR REPLACE INTO schedule(id,at,state,body) VALUES (?,?,?,?)",
-            (job["id"], job["at"], state, json.dumps(job)),
-        )
+                raise ValueError("Story hoặc nội dung đã được giao hay đang chờ đăng.")
+    exists = c.execute("SELECT state FROM schedule WHERE id=?", (job["id"],)).fetchone()
+    if exists and exists["state"] != "draft":
+        raise ValueError("Lịch đã thay đổi.")
+    c.execute(
+        "INSERT OR REPLACE INTO schedule(id,at,state,body) VALUES (?,?,?,?)",
+        (job["id"], job["at"], state, json.dumps(job)),
+    )
+
+
+def approve_many(path, root, batch, now):
+    if not batch:
+        raise ValueError("Chọn ít nhất một story.")
+    for job in batch:
+        if job["at"] <= now:
+            raise ValueError("Chọn giờ đăng trong tương lai.")
+        check(root, job)
+        validate_source(root, job)
+    with store(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        for job in batch:
+            _write(c, job, "planned")
 
 
 def approve(path, root, job, now):
-    if job["at"] <= now:
-        raise ValueError("Chọn giờ đăng trong tương lai.")
-    check(root, job)
-    validate_source(root, job)
-    _insert(path, job, "planned")
+    approve_many(path, root, [job], now)
 
 
 def cancel(path, key):
@@ -171,16 +242,32 @@ def cancel(path, key):
             raise ValueError("Lịch đã được giao hoặc đã hủy.")
 
 
-def claim(path, now):
+def claim(path, now, root=None):
     with store(path) as c:
         c.execute("BEGIN IMMEDIATE")
-        c.execute("UPDATE schedule SET state='missed' WHERE state='planned' AND at<?", (now - 60,))
+        args = () if root is None else (str(root.resolve()),)
+        scope = "" if root is None else " AND json_extract(body,'$.manager')=?"
+        c.execute(
+            "UPDATE schedule SET state='missed' WHERE state='planned' AND at<?" + scope,
+            (now - 60, *args),
+        )
         r = c.execute(
-            "SELECT * FROM schedule WHERE state='planned' AND at<=? ORDER BY at LIMIT 1", (now,)
+            "SELECT * FROM schedule WHERE state='planned' AND at<=?" + scope + " ORDER BY at LIMIT 1",
+            (now, *args),
         ).fetchone()
         if r:
             c.execute("UPDATE schedule SET state='running' WHERE id=?", (r["id"],))
             return json.loads(r["body"])
+
+
+def approved(path, job):
+    if not path.is_file():
+        return False
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as c:
+        row = c.execute(
+            "SELECT at,body FROM schedule WHERE id=? AND state='running'", (job["id"],)
+        ).fetchone()
+        return bool(row and row[0] == job["at"] and json.loads(row[1]) == job)
 
 
 def finish(path, key, state, note=""):
@@ -193,7 +280,13 @@ def finish(path, key, state, note=""):
 
 def reconcile(path, root, job):
     result = data.read(root / "pages" / job["slug"] / "posts" / ("studio-" + job["id"]) / "post.json")
-    if result.get("status") == "posted" and result.get("verified") is True:
+    if (
+        result.get("source") == "sstorytool"
+        and result.get("story_id") == job["sid"]
+        and result.get("digest") == job["digest"]
+        and result.get("status") == "posted"
+        and result.get("verified") is True
+    ):
         finish(path, job["id"], "sent")
         return True
     return False
@@ -202,7 +295,7 @@ def reconcile(path, root, job):
 def tick(path, root):
     if not path.exists():
         return
-    job = claim(path, time.time())
+    job = claim(path, time.time(), root)
     if not job:
         return
     state = "blocked"
@@ -212,7 +305,7 @@ def tick(path, root):
         if time.time() > job["at"] + 60:
             return finish(path, job["id"], "missed")
         state = "review"
-        data.run(root, ["post"], gate=True, payload=job)
+        data.run(root, ["post", str(path.resolve())], gate=True, payload=job)
         if not reconcile(path, root, job):
             finish(path, job["id"], "review", "Chưa xác minh đăng thành công.")
     except data.Blocked as e:

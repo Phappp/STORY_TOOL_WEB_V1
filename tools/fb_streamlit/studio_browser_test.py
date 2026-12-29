@@ -55,10 +55,21 @@ def verify(port):
         assert len(browser.contexts[0].pages) == 1
         nav("stories")
         frame = p.frame_locator("iframe[title*='fb_story_grid']")
+        expect(frame.locator("#queuerun")).to_be_disabled()
+        expect(frame.locator("#queuemarkposted")).to_be_disabled()
+        expect(frame.locator("#queueerr")).to_be_disabled()
+        frame.locator('button[title="Thêm vào cuối hàng đợi"]').first.click()
+        expect(frame.locator("#queuerun")).to_have_text("Chạy 1")
+        expect(frame.locator("#queuerun")).to_be_enabled()
+        expect(frame.locator("#queuemarkposted")).to_be_enabled()
+        frame.locator("button.q.on").first.click()
+        expect(frame.locator("#queuerun")).to_be_disabled()
+        expect(frame.locator("#queuemarkposted")).to_be_disabled()
         frame.locator("[title*='Thao tác khác']").first.click()
         frame.get_by_text("Lập lịch Facebook").first.click()
-        expect(p.locator("[role=dialog] textarea")).to_have_value("First caption")
-        p.locator("[role=dialog] textarea").fill("Approved draft")
+        p.get_by_text("Chữ", exact=True).last.click()
+        expect(p.locator("[role=dialog] textarea").first).to_have_value("First caption")
+        p.locator("[role=dialog] textarea").first.fill("Approved draft")
         click("Xem trước")
         expect(p.locator("[role=dialog]")).to_contain_text("Approved draft")
         expect(p.get_by_role("button", name="Xác nhận lịch")).to_be_disabled()
@@ -70,14 +81,28 @@ def verify(port):
         click("Bỏ bản này")
         expect(p.locator("[data-testid=stExpander]").first).to_contain_text("Đã hủy")
         nav("stock")
-        p.get_by_text("Ren Muse", exact=True).first.click()
-        click("Tạo story và mở lịch")
-        expect(p.locator("[role=dialog] textarea")).to_have_value("Muse caption")
-        expect(p.get_by_label("MP4 gốc trong kho Muse", exact=True)).to_have_value(
-            str(Path(os.environ["FBPM_ROOT"]) / "muse/demo/demo/tap-1.mp4")
-        )
+        expect(p.locator("main")).to_contain_text("Kho story")
+        expect(p.locator("main")).to_contain_text("First caption")
+        click("Lập lịch")
+        expect(p.locator("[role=dialog] textarea").first).to_have_value("First caption")
+        expect(p.locator("[role=dialog]")).to_contain_text("B4 · video.mp4")
+        click("Xem trước")
+        expect(p.locator("[role=dialog] video")).to_have_count(1)
         click("Lưu nháp")
         expect(p.locator("main")).to_contain_text("Nháp")
+        nav("auto")
+        p.get_by_text("Chọn 1 bài đầu", exact=True).click()
+        click("Xem trước lịch")
+        expect(p.locator("[role=dialog]")).to_contain_text("First caption")
+        click("Xác nhận 1 lịch")
+        expect(
+            p.locator("[data-testid=stExpander]").filter(has_text="Đã lên lịch").first
+        ).to_be_visible()
+        p.locator("[data-testid=stExpander]").filter(has_text="Đã lên lịch").first.locator(
+            "summary"
+        ).click()
+        click("Hủy lịch")
+        expect(p.locator("[data-testid=stExpander]").filter(has_text="Đã lên lịch")).to_have_count(0)
         nav("admin")
         click("Sao lưu mã")
         click("Xác nhận thực hiện")
@@ -111,20 +136,16 @@ def main():
         story = stories.create_story(ws, topic="Test")
         stories.save_step_text(ws, story["id"], "b1", "First caption")
         manager = root / "manager"
-        series = manager / "muse/demo/demo"
-        series.mkdir(parents=True)
-        (series / "tap-1.mp4").write_bytes(b"fixture")
-        (series / "tap-1.txt").write_text("Muse caption")
-        (series / "tap-2.txt").write_text("second part")
+        import io
+
+        stories.save_video(ws, story["id"], io.BytesIO(b"fixture"))
         for name, obj in [
             (
                 "pages/demo/page.json",
                 {"slug": "demo", "name": "Demo", "fb_uid": "1", "url": "https://example.org/1"},
             ),
             ("config/page-allowlist.json", {"demo": "1"}),
-            ("config/settings.json", {"local_sources_dir": str(manager / "muse")}),
-            ("muse/demo/demo/series.json", {"title": "Demo"}),
-            ("muse/demo/demo/manifest.json", {"category": "demo"}),
+            ("config/settings.json", {}),
             ("config/profiles.json", {"accounts": [{"fb_uid": "1", "fb_name": "Test"}]}),
         ]:
             file = manager / name
@@ -132,7 +153,18 @@ def main():
             file.write_text(json.dumps(obj), encoding="utf8")
         (manager / "tools").mkdir()
         (manager / "tools/fbpm.py").write_text(
-            "import sys\nassert sys.argv[1:] == ['snapshot']\nprint('Fixture OK')\n"
+            """import sys
+def page_meta(slug): return {}
+def in_scope(meta): return True
+def is_crosspost(folder,post): return False
+def _validate(folder,post):
+    assert post["text"]=="First caption" and post["video"].endswith("video.mp4")
+    assert post["source"]=="sstorytool"
+    return {}
+if __name__=="__main__":
+    assert sys.argv[1:] == ["snapshot"]
+    print("Fixture OK")
+"""
         )
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -164,7 +196,9 @@ def main():
                     time.sleep(0.2)
             verify(port)
             assert stories.step_text(ws, story["id"], "b1") == "First caption"
-            print("PASS · 19 routes, draft review, persistence, cancellation, isolated CLI dispatch")
+            print(
+                "PASS · 19 routes, story media, draft review, batch approval, persistence, cancellation, isolated CLI"
+            )
         finally:
             proc.terminate()
             proc.wait(timeout=10)

@@ -61,7 +61,7 @@ def normalize(text):
 def explore():
     items = json.loads(Path(__file__).with_name("studio_features.json").read_text(encoding="utf8"))
     query = normalize(
-        st.text_input("Tìm tính năng hoặc lệnh", placeholder="Ví dụ: Hàng đợi, verify, Orbit")
+        st.text_input("Tìm tính năng hoặc lệnh", placeholder="Ví dụ: Hàng đợi, verify, Kho story")
     )
     mode = st.radio(
         "Công cụ",
@@ -149,7 +149,7 @@ def overview(s, schedule):
     current = stories.list_stories(ws) if ws else []
     now = datetime.now(jobs.VN)
     day = [j for j in reversed(schedule) if when(j).date() == now.date() and j["state"] != "cancelled"]
-    posted = [p for p in s.posts if p.get("status") == "posted"]
+    posted = [p for p in s.posts if p.get("status") == "posted" and p.get("source") == "sstorytool"]
     a, b = ui.heading(
         "WORKSPACE", "Tổng quan", now.strftime("Hoạt động trong ngày · %d/%m · Giờ Việt Nam"), actions=2
     )
@@ -192,7 +192,7 @@ def overview(s, schedule):
             rows(
                 [
                     (
-                        p.get("series_title") or p["folder"],
+                        p.get("story_id") or p["folder"],
                         s.pages[p["slug"]]["name"],
                         f"{views(p):,} xem",
                         "green",
@@ -217,7 +217,7 @@ def overview(s, schedule):
             alerts += [
                 (s.pages[p["slug"]]["name"], p["folder"], "Đối soát", "red")
                 for p in s.posts
-                if p.get("status") in ("posting", "failed")
+                if p.get("status") in ("posting", "failed") and p.get("source") == "sstorytool"
             ]
             rows(alerts[:5], "Không có cảnh báo.")
             ui.nav_button(st, "Xem lịch sử", "history", "dash_history")
@@ -262,13 +262,14 @@ def compose(s, old=None, selected=None):
     if not slug:
         return
     kinds = {"feed": "Chữ", "photo": "Ảnh", "reel": "Reel"}
-    from_stock = st.session_state.get(("studio_source_" + str(ws) + "/" + sid), "")
+    preferred = "reel" if stories.video_of(ws, sid) else "photo" if stories.image_of(ws, sid) else "feed"
     kind = st.radio(
         "Định dạng",
         list(kinds),
         format_func=kinds.get,
         horizontal=True,
-        index=list(kinds).index(old["kind"]) if old else 2 if from_stock else 0,
+        index=list(kinds).index(old["kind"] if old else preferred),
+        key="kind_" + (old["id"] if old else str(ws) + "/" + sid),
     )
     caption = st.text_area(
         "Caption Facebook",
@@ -276,29 +277,39 @@ def compose(s, old=None, selected=None):
         key="caption_" + (old["id"] if old else str(ws) + "/" + sid),
         height=130,
     )
-    ai = st.checkbox("Nội dung do AI tạo", value=old["ai"] if old else True)
-    original = ""
+    ai = False
+    comment = link = ""
     if kind == "reel":
         video = stories.video_of(ws, sid)
-        if video:
-            st.caption("B4 · " + video.name)
-        original = st.text_input(
-            "MP4 gốc trong kho Muse",
-            value=old["source"] if old and old["source"] != old["media"] else from_stock,
-            help="Chọn đường dẫn tệp xuất gốc khớp B4. FBPageManager kiểm tra nguồn khi duyệt.",
-        )
-    elif (
-        kind == "photo"
-        and (photo := stories.image_of(ws, sid))
-        and data.visible(photo, stories.story_dir(ws, sid))
-    ):
-        st.image(str(photo), width=140)
-    if kind != "reel":
-        st.caption("Feed chỉ lưu nháp. FBPageManager hiện hỗ trợ đăng Reel.")
-    dt = when(old) if old else datetime.now(jobs.VN) + timedelta(minutes=15)
+        st.caption("B4 · " + video.name if video else "Chưa có video B4")
+        ai = st.checkbox("Nội dung do AI tạo", value=old["ai"] if old else True)
+        with st.expander("Bình luận và link theo dõi"):
+            comment = st.text_area(
+                "Bình luận đầu tiên", value=(old or {}).get("comment", ""), key="comment_" + sid
+            )
+            link = st.text_input(
+                "Link khi đạt ngưỡng",
+                value=(old or {}).get("link", ""),
+                placeholder=stories.load_story(ws, sid).get("link") or "https://",
+                key="link_" + sid,
+            )
+    else:
+        if (
+            kind == "photo"
+            and (photo := stories.image_of(ws, sid))
+            and data.visible(photo, stories.story_dir(ws, sid))
+        ):
+            st.image(str(photo), width=140)
+        st.caption("Đăng qua Page API · Không tự gắn nhãn AI.")
+        if reason := connection(s.pages[slug].get("page_id")):
+            st.info(reason + " Bạn vẫn có thể lưu nháp.")
+    dt = when(old) if old and old["at"] > time.time() else datetime.now(jobs.VN) + timedelta(minutes=15)
+    immediate = st.toggle("Đăng ngay sau khi duyệt", value=bool(old and old.get("immediate")))
     a, b = st.columns(2)
-    date = a.date_input("Ngày đăng", dt.date())
-    hour = b.time_input("Giờ Việt Nam", dt.time().replace(second=0, microsecond=0), step=60)
+    date = a.date_input("Ngày đăng", dt.date(), disabled=immediate)
+    hour = b.time_input(
+        "Giờ Việt Nam", dt.time().replace(second=0, microsecond=0), step=60, disabled=immediate
+    )
     save, review = st.columns(2)
     draft = save.button("Lưu nháp", use_container_width=True)
     preview = review.button("Xem trước", type="primary", use_container_width=True)
@@ -307,8 +318,19 @@ def compose(s, old=None, selected=None):
     try:
         stamp = datetime.combine(date, hour, tzinfo=jobs.VN).timestamp()
         j = jobs.prepare(
-            data.manager(), ws, sid, slug, kind, caption, stamp, ai, original.strip().strip('"')
+            data.manager(),
+            ws,
+            sid,
+            slug,
+            kind,
+            caption,
+            stamp,
+            ai,
+            comment=comment,
+            link=link.strip(),
+            repost=(old or {}).get("repost", ""),
         )
+        j["immediate"] = immediate
         if old and old["state"] == "draft":
             j["id"] = old["id"]
         if draft:
@@ -320,25 +342,42 @@ def compose(s, old=None, selected=None):
         st.error(str(e))
 
 
-@st.dialog("Duyệt nội dung", width="large")
-def review(j):
+def connection(page_id):
+    from studio_graph import credentials
+
+    try:
+        credentials(page_id)
+    except ValueError as e:
+        return str(e)
+    return ""
+
+
+def preview_content(j):
     st.subheader(j["name"])
-    st.caption(
-        f"{j['sid']} · {j['kind']} · {when(j):%d/%m/%Y %H:%M} · UTC+7 · AI {'bật' if j['ai'] else 'tắt'}"
-    )
+    stamp = "Đăng ngay" if j.get("immediate") else f"{when(j):%d/%m/%Y %H:%M} · UTC+7"
+    st.caption(f"{j['sid']} · {j['kind']} · {stamp}" + (" · Nhãn AI" if j["ai"] else ""))
     st.text(j["caption"])
+    if j.get("comment"):
+        st.text("Bình luận · " + j["comment"])
+    if j.get("link"):
+        st.text("Link theo dõi · " + j["link"])
+    if j.get("repost"):
+        st.caption("Đăng lại · " + j["repost"])
     if j["media"]:
-        st.caption(j["media"])
         if j["kind"] == "photo":
             st.image(j["media"], width=200)
-        elif j["kind"] == "reel":
+        else:
             st.video(j["media"])
-    if j["kind"] == "reel":
-        st.warning(
-            "Xác nhận sẽ đăng thật vào giờ đã chọn khi máy và máy chủ Content Studio đang chạy. Quá 1 phút sẽ bỏ lượt."
-        )
+
+
+@st.dialog("Duyệt nội dung", width="large")
+def review(j):
+    preview_content(j)
+    reason = connection(j["page_id"]) if j["kind"] != "reel" else ""
+    if reason:
+        st.info(reason)
     else:
-        st.caption("Chỉ có thể lưu nháp với định dạng này.")
+        st.warning("Đăng thật lên Facebook. Giữ máy và Studio hoạt động. Quá 1 phút sẽ bỏ lượt.")
     a, b, c = st.columns(3)
     try:
         if a.button("Chỉnh sửa"):
@@ -349,8 +388,15 @@ def review(j):
             st.rerun()
         if not local_server():
             st.warning("Chỉ duyệt lịch khi máy chủ chạy trên 127.0.0.1.")
-        if c.button("Xác nhận lịch", type="primary", disabled=j["kind"] != "reel" or not local_server()):
-            jobs.approve(calendar_path(), data.manager(), j, time.time())
+        if c.button(
+            "Xác nhận đăng ngay" if j.get("immediate") else "Xác nhận lịch",
+            type="primary",
+            disabled=bool(reason) or not local_server(),
+        ):
+            now = time.time()
+            if j.get("immediate"):
+                j = dict(j, at=int(now) + 1)
+            jobs.approve(calendar_path(), data.manager(), j, now)
             st.rerun()
     except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as e:
         st.error(str(e))
@@ -406,7 +452,7 @@ def calendar(s, schedule):
                     if jobs.reconcile(calendar_path(), data.manager(), j):
                         st.rerun()
                     st.warning("Chưa có xác minh từ Facebook.")
-    st.caption("Lịch Autopost chạy riêng qua Windows Task Scheduler.")
+    st.caption("Lịch dùng giờ Việt Nam · Studio kiểm tra mỗi 10 giây khi máy chủ đang chạy.")
 
 
 def render(view):

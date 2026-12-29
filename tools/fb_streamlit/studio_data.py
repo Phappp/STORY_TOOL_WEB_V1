@@ -118,13 +118,14 @@ class Blocked(ValueError):
 def run(root, args, *, timeout=1800, gate=False, payload=None):
     script = Path(__file__).with_name("studio_gate.py") if gate else root / "tools/fbpm.py"
     if not gate and args[0] in (
-        "dashboard_sync",
-        "sync_ren_muse",
-        "sync_followup_assets",
-        "catchup_worker",
+        "telegram",
+        "tg",
+        "studio-follow",
+        "page-verify",
+        "page-delete",
+        "page-edit",
     ):
-        script = root / "tools" / (args[0] + ".py")
-        args = args[1:]
+        script = Path(__file__).with_name("studio_ops.py")
     env = os.environ.copy()
     env.pop("FBPM_ALLOW_REUP_STUDIO", None)
     env.pop("PYTHONPATH", None)
@@ -133,7 +134,7 @@ def run(root, args, *, timeout=1800, gate=False, payload=None):
         [sys.executable, "-X", "utf8", str(script), *args],
         cwd=root,
         env=env,
-        input=json.dumps(payload) if gate else "",
+        input=json.dumps(payload) if payload is not None else "",
         capture_output=True,
         check=False,
         encoding="utf8",
@@ -143,9 +144,7 @@ def run(root, args, *, timeout=1800, gate=False, payload=None):
     )
     if result.returncode:
         if gate and "STUDIO_BLOCKED" in result.stderr:
-            raise Blocked(
-                "Chưa giao bài. Kiểm tra giờ đăng, hạn mức, việc dùng trùng và nguồn Reel trong kho gốc."
-            )
+            raise Blocked("Chưa giao bài. Kiểm tra giờ đăng, quyền Trang, hạn mức và nội dung trùng.")
         raise ValueError(
             f"FBPageManager báo lỗi {result.returncode}. Kiểm tra nhật ký trước khi thử lại."
         )
@@ -179,34 +178,11 @@ def restore(ws, name):
     (ws / ".trash" / name).rename(dest)
 
 
-def import_series(ws, base, file):
-    import stories
-
-    if not visible(file, base) or file.name != "series.json":
-        raise ValueError("Không tìm thấy series trong kho đã chọn.")
-    folder = file.parent
-    meta = read(file)
-    video = folder / (meta.get("video") or "tap-1.mp4")
-    text = folder / (meta.get("ep1") or "tap-1.txt")
-    if (
-        not visible(text, folder)
-        or not visible(video, folder)
-        or text.suffix.lower() != ".txt"
-        or video.suffix.lower() != ".mp4"
-    ):
-        raise ValueError("Thiếu MP4 hoặc caption của tập 1.")
-    caption = text.read_text(encoding="utf-8-sig").strip()
-    if not caption:
-        raise ValueError("Caption trống.")
-    with video.open("rb") as stream:
-        sid = stories.create_story(ws, topic=str(meta.get("title") or folder.name), input_text=caption)[
-            "id"
-        ]
-        try:
-            stories.save_step_text(ws, sid, "b1", caption)
-            stories.save_video(ws, sid, stream, method="Ren Muse")
-        except OSError as e:
-            raise ValueError(
-                f"Đã tạo {sid} nhưng chưa chép đủ dữ liệu. Kiểm tra dung lượng ổ đĩa."
-            ) from e
-    return sid, str(video.resolve())
+def story_post(root, slug, name):
+    page(root, slug)
+    if not re.fullmatch(r"studio-[a-f0-9]{32}", name):
+        raise ValueError("Mã bài không hợp lệ.")
+    file = root / "pages" / slug / "posts" / name / "post.json"
+    if not visible(file, root / "pages" / slug) or (post := read(file)).get("source") != "sstorytool":
+        raise ValueError("Không tìm thấy bài StoryTool.")
+    return post
