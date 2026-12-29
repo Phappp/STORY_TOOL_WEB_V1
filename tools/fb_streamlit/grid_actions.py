@@ -2676,6 +2676,9 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
                    if report["too_short"] else "")]
         elif source == "open":
             out.select, out.nav = sid, "Tạo bài"
+        elif source == "schedule":
+            stories.story_dir(ctx.root, sid)
+            out.select, out.nav = sid, "calendar"
         elif source == "b4_pick":
             # Cú bấm trong modal B4 chỉ CHỌN bài sẽ nhận video; bytes vào bằng widget native, không qua event.
             stories.load_story(ctx.root, sid)

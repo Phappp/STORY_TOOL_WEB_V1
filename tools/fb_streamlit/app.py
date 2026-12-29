@@ -20,12 +20,14 @@ import providers as prov
 import steps
 import stories
 import ui_redesign as ui
+import studio_data
+import studio_ui
 from prompts import b2_image_prompt, build_fb_pack, preset_warnings
 
 MIGRATED = paths.migrate_legacy()  # data/ + .env cũ -> home, bản cũ thành data_backup_*
 load_dotenv(paths.env_path())
 
-st.set_page_config(page_title="SStoryTool", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Content Studio · SStoryTool", layout="wide", initial_sidebar_state="expanded")
 ui.apply_global_css()
 
 KIND_LABELS = {"openai": "API OpenAI-compatible (OpenRouter, top-tools…)", "codex_cli": "Codex CLI (local)"}
@@ -351,6 +353,11 @@ def page_create(c):
     story_id = None if sel == NEW_STORY else str(sel).split(" · ")[0]
     if story_id not in story_ids:
         story_id = None
+    if story_id and brief.button("Lập lịch Facebook", use_container_width=True,
+                                 help="Dùng caption và media đã lưu của story này."):
+        st.session_state["studio_story"] = story_id
+        st.session_state["pending_nav"] = "calendar"
+        st.rerun()
 
     if st.session_state.get("loaded_story") != story_id:
         st.session_state["loaded_story"] = story_id
@@ -1280,8 +1287,14 @@ def page_config(c):
             root = stories.current()
             st.toast("Đã kiểm tra thư mục dữ liệu và workspace." if root and root.is_dir() and Path(paths.home()).is_dir()
                      else "Kiểm tra lại đường dẫn dữ liệu và workspace.")
-    tab_workspace, tab_providers, tab_presets, tab_audio, tab_website = st.tabs(
-        ["Workspace", "Providers", "Presets", "Âm thanh", "Website"])
+    tab_workspace, tab_providers, tab_presets, tab_audio, tab_website, tab_fb = st.tabs(
+        ["Workspace", "Providers", "Presets", "Âm thanh", "Website", "Facebook"],
+        default=st.session_state.get("studio_settings_tab","Workspace"))
+    with tab_fb:
+        ui.settings_card("FBPageManager", "Thư mục kết nối trên máy")
+        st.code(str(studio_data.manager()), language=None)
+        st.caption("Đặt FBPM_ROOT trong môi trường để đổi thư mục. Khởi động lại ứng dụng sau khi thay đổi.")
+        ui.nav_button(st, "Quản lý Fanpage", "pages", "studio_pages")
     with tab_workspace:
         ws_main, ws_health = st.columns(2)
         with ws_main:
@@ -1319,6 +1332,16 @@ def page_config(c):
                 "Bài viết thì nằm trong **workspace** do bạn chọn (tab Workspace). "
                 "Đổi chỗ lưu bằng biến môi trường Windows `FB_TOOL_HOME` (không đặt trong .env)."
             )
+        if (ws := stories.current()) and (archives := studio_data.archives(ws)):
+            with st.expander("Khôi phục story"):
+                item=st.selectbox("Thư mục lưu trữ", archives)
+                if st.button("Khôi phục"):
+                    try:
+                        studio_data.restore(ws,item)
+                        st.session_state["workspace_notice"]="Đã khôi phục story"
+                        st.rerun()
+                    except (ValueError,OSError) as e:
+                        st.error(str(e))
     with tab_providers:
         page_providers(c)
     with tab_presets:
@@ -1367,8 +1390,9 @@ def page_website():
 # ---------- page: Grid ----------
 
 def page_grid(c):
-    new, = ui.heading("STORY GRID", "Stories",
-                      "Theo dõi tiến độ và xử lý story theo lô.")
+    schedule, new = ui.heading("STORY GRID", "Stories",
+                      "Theo dõi tiến độ và xử lý story theo lô.", actions=2)
+    ui.nav_button(schedule, "Lịch đăng", "calendar", "sst-schedule")
     ui.nav_button(new, "Tạo story", "create", "sst-new", True)
     grid.render(ga.build_ctx(c, require_root()))
 
@@ -1377,14 +1401,19 @@ NAV = {"Tạo bài": page_create, "Grid": page_grid, "Cấu hình": page_config}
 
 
 def _run_app():
+    if studio_ui.local_server():
+        studio_ui.start_calendar(studio_ui.calendar_path(), studio_data.manager())
     view = ui.sidebar_nav()
     ui.render_topline(view)
     if MIGRATED:
         st.toast(f"Đã chuyển {len(MIGRATED)} mục cũ sang {paths.home()}", icon="📁")
     connection = conn()
     try:
-        if view == "overview":
+        if view == "overview" and ui.MOCK_UI:
             ui.render_overview()
+        elif view == "presets":
+            ui.page_header("SẢN XUẤT","Presets","Quản lý prompt theo chủ đề")
+            page_presets(connection)
         elif view == "stories":
             if stories.current() is None:
                 st.warning("Chưa chọn **workspace** — vào **Cấu hình ▸ Workspace** để mở folder chứa story trước đã.")
@@ -1398,8 +1427,10 @@ def _run_app():
             ui.render_assets()
         elif view == "audio":
             page_audio(connection)
-        else:
+        elif view == "settings":
             page_config(connection)
+        else:
+            studio_ui.render(view)
     finally:
         connection.close()
 

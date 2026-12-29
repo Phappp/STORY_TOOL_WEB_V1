@@ -1,0 +1,81 @@
+.st-key-sst_nav_presets button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%206h7m4%200h5M4%2018h3m4%200h9M4%2012h10m4%200h2M11%204v4m-4%208v4m7-10v4%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_accounts button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M2%2020v-2a6%205%200%200%201%2012%200v2M12%207a4%204%200%201%201-8%200%204%204%200%201%201%208%200M16%204a4%204%200%200%201%200%207m1%203q5%200%205%206%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_pages button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2021V4q4-2%208%200t7%200v10q-3%202-7%200t-8%200%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_calendar button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%205h18v16H3zM3%2010h18M7%203v4m10-4v4M7%2014h2m4%200h3M7%2017h2%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_history button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2010a9%209%200%201%201%202%208M3%204v6h6m3-3v6l4%202%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_stock button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%207l9-5%209%205v10l-9%205-9-5zM3%207l9%205%209-5m-9%205v10M8%205l8%205%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_auto button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M13%202%204%2014h7l-1%208%2010-13h-8z%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_follow button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M21%2011a9%209%200%200%201-13%208L3%2021l1-6a9%209%200%201%201%2017-4M8%2010h8m-8%204h5%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_repost button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m16%202%204%204-4%204M4%2011q0-5%205-5h11M8%2014l-4%204%204%204m12-9q0%205-5%205H4%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_reports button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2020h18M6%2016V9m6%207V4m6%2012v-5%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_sync button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2016l10-10a4%204%200%201%201%206%206L10%2022M20%208%2010%2018a4%204%200%201%201-6-6L14%202%22%2F%3E%3C%2Fsvg%3E")}
+.st-key-sst_nav_admin button::before{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22black%22%20viewBox%3D%220%200%2024%2024%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%202%203%206v5q0%207%209%2011%209-4%209-11V6zM8%2012l3%203%205-6%22%2F%3E%3C%2Fsvg%3E")}
+section#stSidebar[data-testid="stSidebar"]{width:226px!important;min-width:226px!important}
+#stSidebar [data-testid="stSidebarContent"]{padding:0 14px!important}
+#stSidebar [data-testid=stVerticalBlock]:has(> .st-key-sst_nav_overview){padding:14px 0!important}
+#stSidebar .sst-brand{padding:0 4px!important;height:34px}
+#stSidebar .sst-brand-version{font-size:9px;margin-top:0}
+#stSidebar .sst-workspace{margin:12px 0 4px;height:50px;padding:7px}
+#stSidebar .sst-workspace-copy small{font-size:9px}
+#stSidebar .sst-workspace-copy strong{font-size:12px}
+#stSidebar .sst-nav-label{font:750 9px/12px system-ui;letter-spacing:.15em;padding:9px 10px 4px}
+#stSidebar .st-key-sst-collapse-shell{position:absolute;right:0;top:14px;width:30px;z-index:3}
+#stSidebar .st-key-sst_sidebar_collapse button{min-width:28px!important;padding:0!important}
+#stSidebar .st-key-sst_sidebar_collapse button p{font:500 22px/24px system-ui}
+#stSidebar [class*="st-key-sst_nav_"] .stButton{margin:0!important}
+#stSidebar [class*="st-key-sst_nav_"] .stButton button{height:clamp(27px,calc((100dvh - 255px)/19),35px)!important;min-height:0!important;gap:11px;padding:0 10px!important;border-radius:8px!important}
+#stSidebar [class*="st-key-sst_nav_"] .stButton button p{font:600 12.5px/16px system-ui}
+#stSidebar [class*="st-key-sst_nav_"] .stButton button::before{width:15px;height:15px}
+main .sst-page-head .sst-eyebrow{display:none}
+main .sst-page-head h1{font-size:26px!important;margin-bottom:5px!important}
+main .sst-topbar-rule{margin-bottom:20px}
+main .st-key-studio_finder button{min-height:32px!important;padding:0 6px!important}
+main .st-key-studio_finder button p{font-size:12px!important}
+.cs-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.cs-metrics>div{padding:16px;border-radius:14px;background:radial-gradient(ellipse at 100% 120%,color-mix(in srgb,var(--tone) 12%,transparent),transparent 60%),#191e24;border:1px solid #ffffff15}
+.cs-metrics span,.cs-total small,.cs-bars small,.cs-list small,.cs-metrics small{font:500 12px/18px system-ui;color:#99a7b3}
+.cs-metrics span{display:flex;align-items:center;gap:7px;color:#c5ced6}
+.cs-metrics span:before{content:"";width:9px;height:9px;border:1.6px solid var(--tone);border-radius:3px}
+.cs-metrics b,.cs-total{display:block;font:700 clamp(19px,2vw,27px)/1.5 system-ui;letter-spacing:-.03em}
+.cs-list>div{display:flex;align-items:center;gap:10px;padding:13px 0;border-top:1px solid #ffffff12}
+.cs-list section{min-width:0;flex:1}
+.cs-list b,.cs-list small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cs-list b{font:650 13px/22px system-ui}
+.cs-list em{font:650 11px system-ui;padding:5px 9px;border-radius:15px;color:#96bcfa;background:#96bcfa18}
+.cs-list .green{color:#83dcba;background:#83dcba12}
+.cs-list .red{color:#ffa697;background:#ff897717}
+.cs-bars{display:flex;height:134px;align-items:flex-end;gap:12px;padding-top:10px;background:repeating-linear-gradient(#ffffff09 0 1px,transparent 1px 30px)}
+.cs-bars div{flex:1;text-align:center}
+.cs-bars i{display:block;border-radius:5px 5px 0 0;background:linear-gradient(#96e8df,#318689)}
+.cs-bars div:last-child i{background:linear-gradient(#ffca88,#ce8139)}
+@media(max-height:799px){#stSidebar .sst-nav-label{padding-block:5px 2px}#stSidebar .sst-workspace{height:44px;margin-block:6px}#stSidebar [class*="st-key-sst_nav_"] .stButton button{height:clamp(25px,calc((100dvh - 220px)/19),30px)!important}}
+@media(max-width:900px){.cs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+main .st-key-studio_menu{display:none}
+@media(max-width:768px){
+ section#stSidebar[data-testid=stSidebar]{display:none!important}
+ main .st-key-studio_menu{display:block;position:absolute;left:14px;top:14px;z-index:7}
+ main .st-key-studio_menu button{min-height:33px!important;padding:0 10px!important}
+ main .block-container{padding-inline:14px!important}
+ main [data-testid=stHorizontalBlock]:has(.sst-topbar-copy){display:grid!important;grid-template-columns:minmax(0,1fr) 95px;gap:4px;padding-left:46px}
+ main [data-testid=stHorizontalBlock]:has(.sst-topbar-copy)>[data-testid=stColumn]{min-width:0!important;width:100%!important}
+ main [data-testid=stHorizontalBlock]:has(.sst-topbar-copy)>[data-testid=stColumn]:not(:first-child):not(:nth-child(3)){display:none!important}
+ main .sst-topbar-copy{font-size:10px!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ main .sst-topbar-rule{margin-inline:0}
+ main .cs-metrics>div{padding:10px}
+ main .cs-metrics{gap:8px}
+ main .cs-list em{max-width:42%}
+}
+main [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cs-list),
+main [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cs-bars){
+ background:#171c21!important;border:1px solid #ffffff18!important;border-radius:14px!important;padding:16px!important;gap:12px!important
+}
+main [data-testid=stHorizontalBlock]:has(.sst-topbar-copy){min-height:56px}
+main .sst-topbar-rule{margin-top:-10px;margin-bottom:12px}
+main .sst-page-head h1{line-height:1.2}
+.cs-list p{font-size:13px!important;color:#99a7b3!important}
+@media(max-height:740px){
+ #stSidebar [data-testid=stVerticalBlock]:has(> .st-key-sst_nav_overview){padding:7px 0!important}
+ #stSidebar .sst-nav-label{padding-block:4px 1px}
+}

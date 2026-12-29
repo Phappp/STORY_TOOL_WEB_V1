@@ -1524,20 +1524,22 @@ check("workspace tạm được chọn làm current", stories.current() == smoke
 fbgrid.RUNNER.claim = claim_one
 
 # --- AppTest: each page renders without exception ---
-at = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT).run()
+at = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
+at.query_params["view"] = "create"
+at.run()
 check("page 'Tạo bài' runs", not at.exception)
 check("B2 mode radio has Tạo ảnh/Tìm kiếm", any({"Tạo ảnh", "Tìm kiếm"} <= set(r.options or []) for r in at.radio))
 check("B2 free-text prompt removed", not any(w.key == "imggen_prompt" for w in at.text_area))
-check("B2 sync button removed", not any("Đồng bộ" in b.label for b in at.button))
+check("B2 sync button removed", not any("Đồng bộ" in b.label for b in at.main.button))
 
 b0_url = next((w for w in at.text_input if w.key == "fb_import_url"), None)
 check("B0 url input rendered", b0_url is not None)
-check("sidebar hiện workspace đang mở", any("smoke-ws" in (c.value or "") for c in at.sidebar.caption))
+check("sidebar hiện workspace đang mở", any("smoke-ws" in (c.value or "") for c in at.sidebar.markdown))
 check("trang Tạo bài có selector story", any(w.key == "story_selector" and fbapp.NEW_STORY in (w.options or []) for w in at.selectbox))
 live_posts = db.list_posts(db.connect())
 check("Tạo bài tự migrate bài DB vào workspace",
       stories.list_story_ids(smoke_root) == [f"story_{i:03d}" for i in range(1, len(live_posts) + 1)])
-check("B0 apply button hidden before preview", not any("Đưa caption" in b.label for b in at.button))
+check("B0 apply button hidden before preview", not any("Dùng caption và ảnh tham chiếu" in b.label for b in at.button))
 if b0_url is not None:
     b0_extract = next((b for b in at.button if "Trích" in b.label), None)
     b0_url.set_value("https://example.com/not-facebook").run()
@@ -1548,6 +1550,7 @@ if b0_url is not None:
 # B0 apply: caption vào Input, ảnh chỉ staging làm reference
 seed_ref = str(Path(__file__).parent / "requirements.txt")
 at_b0 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
+at_b0.query_params["view"] = "create"
 at_b0.session_state["fb_import"] = {
     "caption": "Caption bài FB",
     "images": [{"url": "https://lookaside.fbsbx.com/x.jpg", "thumb": "https://lookaside.fbsbx.com/x.jpg", "alt": "a", "source": "fb_og_image", "local": seed_ref}],
@@ -1556,33 +1559,33 @@ at_b0.session_state["fb_import"] = {
 at_b0.session_state["saved_images"] = []
 at_b0.session_state["fb_import_caption"] = "Caption bài FB"  # do_extract luôn điền ô này khi trích
 at_b0.run()
-apply_btn = next((b for b in at_b0.button if "Đưa caption" in b.label), None)
+apply_btn = next((b for b in at_b0.button if "Dùng caption và ảnh tham chiếu" in b.label), None)
 check("B0 apply button appears after preview", apply_btn is not None)
 if apply_btn is not None:
     apply_btn.click().run()
     check("B0 apply no crash", not at_b0.exception)
-    check("B0 apply sets input text", at_b0.session_state.get("details_field") == "Caption bài FB")
-    check("B0 apply stages ref only", at_b0.session_state.get("b0_ref_paths") == [seed_ref] and at_b0.session_state.get("saved_images") == [])
+    check("B0 apply sets input text", at_b0.session_state["details_field"] == "Caption bài FB")
+    check("B0 apply stages ref only", at_b0.session_state["b0_ref_paths"] == [seed_ref] and at_b0.session_state["saved_images"] == [])
     check("B0 ref shown inside B2", any("tham chiếu" in (m.value or "") for m in at_b0.markdown))
     check("B0 ref removable", any("Bỏ tham chiếu" in b.label for b in at_b0.button))
 
 at2 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at2.run()
 check("sidebar nav: Grid thay trang Lịch sử", set(at2.sidebar.radio[0].options) == {"Tạo bài", "Grid", "Cấu hình"})
-at2.sidebar.radio[0].set_value("Cấu hình").run()
+at2.button(key="sst_nav_settings").click().run()
 check("page Cấu hình runs", not at2.exception)
-check("Cấu hình has Providers + Presets tabs", {"Providers", "Presets theo chủ đề"} <= {t.label for t in at2.tabs})
-check("Cấu hình has Workspace tab", "Workspace (chứa story)" in {t.label for t in at2.tabs})
+check("Cấu hình has Providers + Presets tabs", {"Providers", "Presets", "Facebook"} <= {t.label for t in at2.tabs})
+check("Cấu hình has Workspace tab", "Workspace" in {t.label for t in at2.tabs})
 check("tab Workspace có form đường dẫn + danh sách story",
       not at2.exception
-      and any(w.key == "ws_path_input" for w in at2.text_input)
-      and any("story trong workspace hiện tại" in (m.value or "") for m in at2.markdown))
+      and any((w.key or "").startswith("ws_path_input_") for w in at2.text_input)
+      and any(b.label == "Danh sách story" for b in at2.button))
 check("Cấu hình shows data home", any("fb_tool.db" in (c.value or "") for c in at2.caption))
 
 at4 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at4.session_state["nav_page"] = "Grid"
 at4.run()
-check("page Grid runs (chế độ component mặc định)", not at4.exception and any("Grid story" in (h.value or "") for h in at4.subheader))
+check("page Grid runs (chế độ component mặc định)", not at4.exception and any("Stories" in (h.value or "") for h in at4.markdown))
 b4_sb = next((s for s in at4.selectbox if s.key == fbgrid.B4_KEY), None)
 check("P37d trang Grid KHÔNG còn mục B4 native: không selectbox + không ô tải file + không nút Lưu "
       "(P37d xóa expander video_form — tải video B4 giờ qua ô tải trong modal B4 của lưới, P21c)",
@@ -1591,7 +1594,7 @@ check("P37d trang Grid KHÔNG còn mục B4 native: không selectbox + không ô
 check("P37d video_form là stub rỗng (không expander) — render gọi nó nhưng không sinh widget",
       "video_form(ctx)" in inspect.getsource(fbgrid.render)
       and not any(k in inspect.getsource(fbgrid.video_form) for k in ("st.expander", "file_uploader", "selectbox")))
-_picked = stories.list_story_ids(smoke_root)[-1]
+_picked = stories.create_story(smoke_root, "B4 smoke")["id"]
 at4.session_state[fbgrid.B4_TARGET_KEY] = _picked
 at4.run()
 check("P37d bấm b4_pick trong modal B4 KHÔNG tạo widget native (video_form rỗng) — không còn selectbox B4_KEY "
@@ -1712,7 +1715,7 @@ check("bật tự làm mới bằng cú bấm trong lưới -> lưu prefs của 
       and at_tg.session_state.get(fbgrid.REFRESH_KEY) is True and cap.get("auto_refresh") is True)
 check("P21h chữ 'mỗi N giây' trên nút lấy từ Python (JS không tự bịa số) + grid vẽ trong fragment không lỗi",
       cap.get("refresh_seconds") == fbgrid.REFRESH_SECONDS
-      and any("Grid story" in (h.value or "") for h in at_tg.subheader))
+      and any("Stories" in (h.value or "") for h in at_tg.markdown))
 at_tg.session_state[fbgrid.KEY] = {"event_id": "evt-tg-2", "source": "auto_refresh", "on": False}
 at_tg.run()
 check("tắt tự làm mới ghi lại prefs và trả về lưới đúng trạng thái thật",
@@ -1736,7 +1739,7 @@ check("P14c batch 6 bài: MỘT việc gồm 18 viên theo từng B, grid trả 
       and not any("2 lượt" in line for line in logs))
 check("P14c mỗi B báo của B đó — bài thiếu input thì cả ba B cùng nói một lỗi, grid có dòng tiến trình 'Luồng nền'",
       sum("input.txt" in line for line in logs_after) == 3 * (ga.MAX_BATCH + 1)
-      and any("Luồng nền" in (c.value or "") for c in at_bc.caption)
+      and any("Đã xử lý" in (c.value or "") for c in at_bc.caption)
       and not any((smoke_root / s / "caption.txt").exists() for s in batch_sids))
 check("P14c dòng tiến trình liệt kê NHIỀU bộ đang chiếm, không chỉ một việc như hồi tuần tự",
       fbgrid.runner_line({"busy": True, "paused": False, "running": True, "current": "a · B1 caption",
@@ -1759,7 +1762,7 @@ at_pb.session_state["native_pick"] = batch_sids[0]
 at_pb.run()
 btn_go = next((b for b in at_pb.button if str(b.label).startswith("▶ Chạy tiếp")), None)
 check("luồng nền đang dừng -> grid nói rõ 'đang DỪNG' và đưa nút ▶ Chạy tiếp",
-      not at_pb.exception and btn_go is not None and any("đang DỪNG" in (c.value or "") for c in at_pb.caption))
+      not at_pb.exception and btn_go is not None and any("Tạm dừng" in (c.value or "") for c in at_pb.caption))
 if btn_go is not None:
     btn_go.click().run()
     check("bấm ▶ Chạy tiếp -> bỏ phanh, grid trở lại bình thường (không còn dòng dừng)",
@@ -2175,6 +2178,7 @@ fbgrid.component = real_component
 
 # --- AppTest: B3 format selector + copy block ---
 at_fmt = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
+at_fmt.query_params["view"] = "create"
 at_fmt.session_state["seo_draft"] = "## Tiêu đề **nhấn**\n\nNội dung bài SEO."
 at_fmt.run()
 check("B3 runs with seo text", not at_fmt.exception)
@@ -2196,13 +2200,15 @@ if fmt_radio is not None:
 # --- AppTest: add provider through the form widget ---
 at5 = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
 at5.run()
-at5.sidebar.radio[0].set_value("Cấu hình").run()
+at5.button(key="sst_nav_settings").click().run()
+at5.button(key="add-provider").click().run()
 next(w for w in at5.text_input if w.label == "Tên *").set_value("FormTest")
-next(b for b in at5.button if b.label == "Thêm provider").click().run()
+next(b for b in at5.button if b.label == "Lưu provider").click().run()
 check("form provider persisted", any(x["name"] == "FormTest" for x in db.list_providers(db.connect())))
 
 # --- P1 AppTest: các nút Lưu ghi file vào folder story ---
 at_save = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
+at_save.query_params["view"] = "create"
 at_save.session_state["details_field"] = "Chủ đề test P1 smoke"
 at_save.session_state["caption_draft"] = "CAPTION SMOKE P1"
 at_save.run()
@@ -2236,6 +2242,7 @@ if btn_cap is not None:
 # --- P1 AppTest: chưa chọn workspace thì báo rõ, không crash ---
 stories._recents_path = lambda: smoke_ws / "no-workspace.json"
 at_now = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=APP_TIMEOUT)
+at_now.query_params["view"] = "create"
 at_now.run()
 check("Tạo bài báo chưa chọn workspace", not at_now.exception and any("workspace" in (w.value or "") for w in at_now.warning))
 stories._recents_path = lambda: smoke_ws / "workspaces.json"
@@ -2863,6 +2870,9 @@ class _StubEl:
 
 
 class _StubSt:
+    def empty(self):
+        self.top.append(None)
+
     def __init__(self):
         self.session_state = {}
         self.top = []     # phần tử vẽ trực tiếp (thứ quyết định Streamlit có thay node component không)
@@ -2884,8 +2894,7 @@ _real_st13 = fbgrid.st
 fbgrid.st = stub13
 try:
     fbgrid.show_log()
-    check("P13a phiên chưa có request nào: hiện ĐÚNG MỘT phần tử (câu nói rõ, không vẽ khung rỗng)",
-          len(stub13.top) == 1 and isinstance(stub13.top[0], str) and "Chưa có request" in stub13.top[0])
+    check("P13a chưa có request thì giữ đúng một vị trí trống", stub13.top == [None])
 
     fbgrid._push(["A: vào hàng đợi", "A: đã lưu"])          # request 1
     fbgrid._push(["B: bỏ khỏi hàng đợi"])                    # request 2 -> thẻ mới hẳn
@@ -2896,11 +2905,8 @@ try:
     check("P13a request mới thay hẳn thẻ cũ — log của cú bấm trước không còn nằm dưới lưới",
           newest["lines"] == ["B: bỏ khỏi hàng đợi"]
           and stub13.session_state["grid_log"] == ["A: vào hàng đợi", "A: đã lưu", "B: bỏ khỏi hàng đợi"])
-    check("P13a thẻ log hiện ĐÚNG MỘT phần tử trực tiếp (thu gọn/mở rộng được) và nhãn là dòng mới nhất",
-          len(stub13.top) == 1 and stub13.top[0][0] == "expander"
-          and "B: bỏ khỏi hàng đợi" in stub13.top[0][1] and stub13.inner == ["· B: bỏ khỏi hàng đợi"])
-    check("P13a thẻ có key nên thao tác thu/mở của anh trụ qua mọi tick của fragment",
-          stub13.exp_kw.get("key") == "grid_log_box")
+    check("P13a log một dòng hiện đúng một caption với nội dung mới nhất",
+          len(stub13.top) == 1 and "B: bỏ khỏi hàng đợi" in stub13.top[0] and not stub13.inner)
 
     fbgrid._push(["f1: B1 xong"], "flow")
     fbgrid._push(["f2: B3 xong"], "flow")                   # mỗi tick luồng nền báo thêm dòng
@@ -2910,8 +2916,9 @@ try:
     stub13.top.clear()
     stub13.inner.clear()
     fbgrid.show_log()
-    check("P13a nhiều dòng cùng request thì nhãn ghi rõ còn bao nhiêu dòng nữa (+N)",
-          len(stub13.top) == 1 and "(+1 dòng)" in stub13.top[0][1] and len(stub13.inner) == 2)
+    check("P13a log nhiều dòng có khóa và nhãn tổng số dòng",
+          len(stub13.top) == 1 and "2 dòng" in stub13.top[0][1] and len(stub13.inner) == 2
+          and stub13.exp_kw.get("key") == "grid_log_box")
 
     fbgrid._push(["C: copy caption"])                       # anh bấm copy giữa lúc batch chạy
     check("P13a request của anh thắng: thẻ đổi sang việc mới ngay, không hòa hai loại vào một thẻ",
@@ -3099,13 +3106,13 @@ check("P8i bỏ qua ô đang nhận con trỏ gõ khi vá, nhưng vẫn giữ đ
 # P8ii: lưới mặc theo phong cách grid status legacy FX97 — nền tối, mỗi trạng thái có viền riêng,
 # ô bước là pill 32x24. Cột steps phải đủ rộng cho pill (32 each + 3 kẽ mỗi viên + đệm ô 16),
 # min chặn không cho kéo nhỏ hơn vì prefs cũ sẽ cắt chữ viên cuối hàng.
-check("P8ii :root là bảng tối legacy, không còn token sáng",
-      "--bg:#101821" in js_p8i and "--header:#1b2838" in js_p8i and "--border:#2d3b4f" in js_p8i
-      and "#fff" not in js_p8i and "#fbfbfc" not in js_p8i and "#f2f3f5" not in js_p8i)
-check("P8ii mỗi trạng thái có viền --x-b và ô bước là pill cùng cỡ legacy",
-      "--running-b:#3679b9" in js_p8i and "--done-b:#236d58" in js_p8i
+check("P8ii bảng màu tối của Content Studio",
+      "--bg:#101317" in js_p8i and "--header:#171c21" in js_p8i and "--border:rgba(237,243,246,.10)" in js_p8i
+      and "--bg:#fff" not in js_p8i and "#fbfbfc" not in js_p8i and "#f2f3f5" not in js_p8i)
+check("P8ii mỗi trạng thái có viền riêng và ô bước cao 26px",
+      "--running-b:rgba(241,170,91,.35)" in js_p8i and "--done-b:rgba(145,212,160,.28)" in js_p8i
       and "border:1px solid var(--pending-b)" in js_p8i
-      and "button.sq { min-width:32px; height:24px" in js_p8i and "border-radius:6px" in js_p8i)
+      and "button.sq { min-width:32px; height:26px" in js_p8i and "border-radius:6px" in js_p8i)
 check("P8ii cột steps đủ chỗ cho 5 pill (B0-B4), prefs cũ không cắt chữ",
       'key: "steps"' in js_p8i and "w: 198, min: 192" in js_p8i)
 check("P8ii phông lót khi mở rộng cũng tối — lưới tối mà lót trắng thì loé trắng giữa hai lần vẽ",
@@ -3270,7 +3277,7 @@ check("P9a có CSS chặn đúng phần tử lưới khi bị đánh dấu stale
       f'.st-key-{fbgrid.KEY}[data-stale="true"]' in css_p9 and "opacity: 1 !important" in css_p9
       and "transition: none !important" in css_p9)
 check("P9a CSS bắn ở render (app scope) — fragment vẽ lại không xoá được <style>, không nằm trong _body",
-      "st.markdown(NO_DIM_CSS, unsafe_allow_html=True)" in inspect.getsource(fbgrid.render)
+      "st.html(NO_DIM_CSS)" in inspect.getsource(fbgrid.render)
       and "NO_DIM_CSS" not in src_body)
 
 # --- P9b: provider đã chọn phải TRỤ (prefs của workspace là sự thật duy nhất) ---
@@ -3386,14 +3393,14 @@ if len(p9_plist) >= 2:
 
 # --- P10a: nhãn ô hàng đợi phải nói thật (＋ xếp CUỐI, không phải trên cùng) ---
 check("P10a tooltip ＋ nói 'xếp CUỐI', hết câu hứa sai 'xếp trên cùng' ở mọi chỗ trong JS",
-      "Thêm bài vào hàng đợi — xếp CUỐI" in js_p8i and "xếp trên cùng" not in js_p8i
-      and "Bỏ khỏi hàng đợi" in js_p8i and "không cắt giữa lượt AI" in js_p8i)
+      "Thêm vào cuối hàng đợi" in js_p8i and "xếp trên cùng" not in js_p8i
+      and "Bỏ khỏi hàng đợi. Bước đang chạy sẽ hoàn tất." in js_p8i)
 check("P10a tiêu đề cột # giải thích số đó là thứ tự làm, JS gắn tip từ COLS",
       'key: "q"' in js_p8i and "th.title = c.tip" in js_p8i and "# = thứ tự hàng đợi" in js_p8i)
 check("P14c tooltip hàng đợi bỏ lời hứa chia '5 bài/lượt' — nói đúng: từng B, bộ nào rảnh là nhảy vào "
       "(P21d: chữ này giờ chỉ còn ở ▶ hàng đợi, nút ⚡ theo ô batch đã bị bỏ)",
       "MAX_BATCH" not in js_p8i and "Math.ceil(n /" not in js_p8i
-      and "từng B một" in js_p8i and "nhiều bài cùng lúc nếu có nhiều bộ rảnh" in js_p8i)
+      and 'q.title = ids.length ? "Chạy " + ids.length + " bài, bỏ qua bước đã xong"' in js_p8i)
 check("P10a tick vá chỉ hoãn Ô ĐANG NHẬN CHỮ (input/textarea/contenteditable), không hoãn mọi ô có focus",
       "function isTypingIn(node, cell)" in js_p8i and "node.isContentEditable" in js_p8i
       and "if (!old || isTypingIn(a, old)) return;" in js_p8i
@@ -3476,17 +3483,17 @@ runner_p10.stop()
 # P13a qua app thật: thẻ log của lưới chỉ nói request gần nhất (dùng luôn workspace scratch của P8/P10)
 at_p8.session_state[fbgrid.KEY] = {"event_id": "evt-p13-1", "source": "queue_add", "id": p8_q_sid}
 at_p8.run()
-check("P13a qua app thật: thẻ log bật ra được, nhãn là dòng của request vừa bấm",
-      not at_p8.exception and any(p8_q_sid in (e.label or "") and "hàng đợi" in (e.label or "")
-                                 for e in at_p8.expander))
+check("P13a qua app thật: caption ghi nhận đúng bài vừa xếp hàng",
+      not at_p8.exception and any(p8_q_sid in (e.value or "") and "hàng đợi" in (e.value or "")
+                                 for e in at_p8.caption))
 at_p8.session_state[fbgrid.KEY] = {"event_id": "evt-p13-2", "source": "queue_remove", "id": p8_q_sid}
 at_p8.run()
 new13 = (at_p8.session_state.get(fbgrid.LOG_KEY) or {}).get("lines", [])
 hist13 = at_p8.session_state.get("grid_log") or []
-shown13 = [c.value for c in at_p8.caption if (c.value or "").startswith("· ")]
+shown13 = [c.value.split(" · ",1)[-1] for c in at_p8.caption if p8_q_sid in (c.value or "")]
 check("P13a qua app thật: dưới lưới chỉ có dòng của request gần nhất — log cú ＋ trước không còn treo ở đó",
       not at_p8.exception and any("bỏ khỏi hàng đợi" in l for l in new13)
-      and not any("xếp CUỐI" in l for l in new13) and shown13 == ["· " + l for l in new13])
+      and not any("xếp CUỐI" in l for l in new13) and shown13 == new13)
 check("P13a lịch sử dòng của phiên vẫn nguyên cho bảng chẩn đoán + test (chỉ phần HIỆN là co lại)",
       len(hist13) > len(new13) and any("xếp CUỐI" in l for l in hist13))
 
@@ -3961,7 +3968,7 @@ try:
     _p21b_grid.run()
     check("P21b F5 ở ?page=Grid vào THẲNG Grid, không về 'Tạo bài' (radio + nội dung trang cùng nói vậy)",
           not _p21b_grid.exception and _p21b_grid.sidebar.radio[0].value == "Grid"
-          and any("Grid story" in (h.value or "") for h in _p21b_grid.subheader))
+          and any("Stories" in (h.value or "") for h in _p21b_grid.markdown))
     _p21b_vn = AppTest.from_file(_p21b_app, default_timeout=APP_TIMEOUT)
     _p21b_vn.query_params = {"page": "Cấu hình"}  # tên trang có dấu — phải sống sót encode/decode
     _p21b_vn.run()
@@ -3974,7 +3981,7 @@ try:
     check("P21b URL lạ KHÔNG làm sập app cũng không chọn bừa trang — về mặc định, vẽ bình thường",
           not _p21b_bogus.exception and _p21b_bogus.sidebar.radio[0].value == "Tạo bài")
     _p21b_live = AppTest.from_file(_p21b_app, default_timeout=APP_TIMEOUT).run()
-    _p21b_live.sidebar.radio[0].set_value("Cấu hình").run()
+    _p21b_live.button(key="sst_nav_settings").click().run()
     check("P21b phiên ĐANG sống tự quyết: đổi trang trong phiên thì URL đi theo, URL cũ không kéo về",
           _p21b_live.sidebar.radio[0].value == "Cấu hình"
           and _p21b_live.query_params.get("page") == "Cấu hình")
@@ -3984,12 +3991,12 @@ try:
     _p21b_nav.run()
     check("P21b lệnh đổi trang của lưới (pending_nav) thắng URL — URL chỉ là trí nhớ lúc mở trang",
           not _p21b_nav.exception and _p21b_nav.sidebar.radio[0].value == "Cấu hình")
-    check("P21b URL chỉ được đọc khi phiên CHƯA có nav_page — nếu không, tab mới trong cùng trình duyệt "
-          "sẽ đè lên trang anh vừa chọn",
-          'elif "nav_page" not in st.session_state:' in _p21b_src)
+    check("P21b đồng bộ view và page sau khi chuyển trang",
+          _p21b_nav.query_params.get("view") == "settings" and _p21b_nav.query_params.get("page") == "Cấu hình")
 finally:
     stories._recents_path = _p21b_rec0
-    stories.set_current(_p21b_cur0)
+    if _p21b_cur0:
+        stories.set_current(_p21b_cur0)
     shutil.rmtree(_p21b_box, ignore_errors=True)
 # --- hết P21b ---
 
@@ -4702,11 +4709,10 @@ check("P21h dispatcher tự quản phần của nó: source auto_refresh ghi pre
       "(chỉ ghi khi đổi — đã đo ở block P2e) và không đụng story.json của bài nào",
       'elif source == "auto_refresh":' in _p21h_ga and "set_pref_auto_refresh(ctx.root, want)" in _p21h_ga
       and "def set_pref_auto_refresh" in _p21h_ga and "def pref_auto_refresh" in _p21h_ga)
-check("P21h nút đứng ĐÚNG CHỗ anh hỏi: ngay sau ô tìm kiếm, trước nút P27a (queue audio) và nút "
-      "Import/Export — và là nút icon một mình theo khuôn P21f (iconButton + dataset.icon + aria-label), "
-      "không kèm chữ",
-      _p21h_bar.index("searchBox()") < _p21h_bar.index("refreshButton()")
-      < _p21h_bar.index("queueAudioButton()") < _p21h_bar.index("ioButton()")
+check("P21h ô tìm kiếm và Import/Export nằm trên thanh nhanh, nút làm mới đứng trước hàng đợi",
+      "bar.appendChild(searchBox())" in _p21h_fe and 'transfer.addEventListener("click", () => openIo())' in _p21h_fe
+      and 0 <= _p21h_bar.find("quickBar()") < _p21h_bar.find("refreshButton()")
+      < _p21h_bar.find("queueButton()") < _p21h_bar.find("queueAudioButton()")
       and 'iconButton("refresh"' in _p21h_btn and 'b.id = REFRESH_BTN_ID;' in _p21h_btn)
 check("P21h glyph refresh là đường vẽ MỚI theo cùng khuôn legacy (viewBox 24, stroke currentColor qua .ic), "
       "không phải bản copy từ registry — và khác hẳn hai glyph ngoéo đã có",
@@ -4902,7 +4908,7 @@ _p18f_app_src = (Path(__file__).resolve().parent / "app.py").read_text(encoding=
 check("P18f nút nằm ĐÚNG chỗ hai nút đăng nhập (Cấu hình ▸ Providers, hàng 3 cột) và màu nói đúng mức "
       "tin: LIVE xanh, có số CACHED/UNKNOWN lẫn vào thì vàng, không đọc được gì thì đỏ",
       'l1, l2, l3 = st.columns(3)' in _p18f_app_src
-      and 'l3.button("📊 Hạn mức Codex (chỉ đọc) — xem tất cả tài khoản"' in _p18f_app_src
+      and 'l3.button("Hạn mức", icon=":material/bar_chart:"' in _p18f_app_src
       and 'all(s == "UNKNOWN" for s in sources)' in _p18f_app_src
       and "st.error(text)" in _p18f_app_src and "st.warning(text)" in _p18f_app_src
       and "st.success(text)" in _p18f_app_src)
@@ -4923,9 +4929,9 @@ prov.codex_usage = lambda timeout=0, home=None: _u18f
 try:
     at_p18f = AppTest.from_file(str(Path(__file__).resolve().parent / "app.py"), default_timeout=APP_TIMEOUT)
     at_p18f.run()
-    at_p18f.sidebar.radio[0].set_value("Cấu hình").run()
+    at_p18f.button(key="sst_nav_settings").click().run()
     next(w for w in at_p18f.selectbox if w.key == "provider_manage").set_value(_p18f_pid).run()
-    _p18f_btn = next((b for b in at_p18f.button if b.label.startswith("📊 Hạn mức Codex")), None)
+    _p18f_btn = next((b for b in at_p18f.button if b.label == "Hạn mức"), None)
     check("P18f nút hạn mức tồn tại ngay dưới hai nút đăng nhập của provider loại codex_cli "
           "(và KHÔNG hiện với provider openai)", _p18f_btn is not None and not at_p18f.exception)
     if _p18f_btn is not None:
@@ -6419,11 +6425,9 @@ try:
     at_a = AppTest.from_file(str(Path(__file__).parent / "app.py"), default_timeout=40)
     at_a.session_state["nav_page"] = "Cấu hình"
     at_a.run()
-    check("P25a tab thứ 4 của Cấu hình là 'Âm thanh (ghép video B4)' và NAV vẫn 3 trang — đây là TAB CON "
-          "của Cấu hình, không phải một trang mới trong sidebar",
+    check("P25a Cấu hình vẫn có tab Âm thanh và giữ 3 đường dẫn cũ",
           not at_a.exception
-          and {t.label for t in at_a.tabs} >= {"Workspace (chứa story)", "Providers", "Presets theo chủ đề",
-                                               "Âm thanh (ghép video B4)"}
+          and {t.label for t in at_a.tabs} >= {"Workspace", "Providers", "Presets", "Âm thanh"}
           and len(fbapp.NAV) == 3)
     _p25a_col_w = next((w for w in at_a.selectbox if w.key == "aud_ws_col"), None)
     _p25a_secs_w = next((w for w in at_a.number_input if w.key == "aud_ws_secs"), None)

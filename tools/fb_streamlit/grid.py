@@ -874,7 +874,9 @@ def _collect(out: ga.Outcome, event: dict) -> None:
             resp["image"] = media_url(str(resp["image_path"]), str(resp.get("id") or ""))
             if not resp["image"]:
                 resp["error"] = f"{resp.get('id')}: server không cấp được đường dẫn ảnh — mở bài ở trang Tạo bài để xem."
-    if out.select:
+    if out.select and out.nav == "calendar":
+        st.session_state["studio_story"] = out.select
+    elif out.select:
         st.session_state["select_story"] = out.select
     if out.nav:
         st.session_state["pending_nav"] = out.nav

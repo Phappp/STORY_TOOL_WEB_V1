@@ -24,6 +24,18 @@ VIEW_LABELS = {
     "create": "Tạo story",
     "assets": "Media",
     "audio": "Âm thanh",
+    "presets": "Presets",
+    "accounts": "Tài khoản",
+    "pages": "Fanpage",
+    "calendar": "Lịch đăng",
+    "history": "Lịch sử",
+    "stock": "Kho nguồn",
+    "auto": "Autopost",
+    "follow": "Follow-up",
+    "repost": "Auto Repost",
+    "reports": "Báo cáo",
+    "sync": "Đồng bộ",
+    "admin": "Bảo trì",
     "settings": "Cấu hình",
 }
 VIEW_LEGACY = {
@@ -33,6 +45,7 @@ VIEW_LEGACY = {
     "create": "Tạo bài",
     "assets": "Grid",
     "audio": "Cấu hình",
+    "presets": "Cấu hình",
     "settings": "Cấu hình",
 }
 LEGACY_VIEW = {"Tạo bài": "create", "Grid": "stories", "Cấu hình": "settings"}
@@ -197,10 +210,12 @@ div[data-testid="stRadio"] label > div:first-child { display:none; }
 def apply_global_css() -> None:
     st.html(_CSS)
     st.html("<style>" + Path(__file__).with_name("shell.css").read_text(encoding="utf-8") + "</style>")
+    st.html("<style>" + Path(__file__).with_name("studio.css").read_text(encoding="utf-8") + "</style>")
     if st.session_state.get("sst_sidebar_collapsed"):
         st.html(
             """<style>
-            section[data-testid="stSidebar"] { width:78px!important; min-width:78px!important; overflow:hidden!important; }
+            section#stSidebar[data-testid="stSidebar"] { width:78px!important; min-width:78px!important; }
+            #stSidebar .st-key-sst-collapse-shell { position:static; width:100%; }
             section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { overflow:hidden!important; padding:1rem .55rem!important; }
             section[data-testid="stSidebar"] .sst-brand { justify-content:center; padding:0 0 16px; }
             section[data-testid="stSidebar"] .sst-brand > div:not(.sst-brand-mark),
@@ -250,17 +265,27 @@ def render_topline(view: str) -> None:
 
     root = stories_module.current()
     total = len(stories_module.list_story_ids(root)) if root else 0
-    left, session, search, notice, avatar = st.columns([4.3, 2.6, .4, .4, .4], vertical_alignment="center", gap="small")
+    import studio_ui
+    if st.session_state.get("studio_menu_open"):
+        st.html("<style>@media(max-width:768px){body section#stSidebar[data-testid=stSidebar]{display:flex!important;visibility:visible!important;position:fixed!important;inset:0 auto 0 0!important;z-index:990!important;background:#0d1013!important;box-shadow:0 0 0 100vw #05080ca8}}</style>")
+    st.button("☰", key="studio_menu", help="Menu", on_click=_toggle_menu)
+    left, session, finder, search, notice, avatar = st.columns([3.5, 2.3, 1.3, .45, .45, .45], vertical_alignment="center", gap="small")
     with left:
         st.markdown(f"<div class='sst-topbar-copy'>SSTORY TOOL <span style='color:#3f484f'>/</span> <strong>{_safe(label.upper())}</strong></div>", unsafe_allow_html=True)
     with session:
         session_name = "MOCK DATA" if MOCK_UI else "LOCAL SESSION"
         st.markdown(f"<div class='sst-topbar-session'><span class='sst-dot'></span>{session_name} <span style='color:#465159'>|</span> {total} STORIES</div>", unsafe_allow_html=True)
+    if finder.button("Khám phá",key="studio_finder",use_container_width=True):
+        studio_ui.explore()
     with search:
         st.button("⌕", key="sst_top_search", help="Mở Stories", on_click=_set_nav_from_sidebar, args=("stories",))
     with notice:
-        if st.button("•", key="sst_top_notice", help="Thông báo phiên"):
-            st.toast("Không có thông báo mới trong phiên local.", icon="✅")
+        if st.button("•", key="sst_top_notice", help="Làm mới và kiểm tra thông báo"):
+            import studio_data
+            studio_ui.read_manager.clear()
+            snapshot = studio_ui.read_manager(studio_data.manager())
+            issues = sum(p.get("status") in ("failed","posting") for p in snapshot.posts)
+            st.toast(f"{issues} bài cần đối soát · {len(snapshot.warnings)} cảnh báo dữ liệu")
     with avatar:
         st.markdown("<div class='sst-avatar'>SN</div>", unsafe_allow_html=True)
     st.markdown("<div class='sst-topbar-rule'></div>", unsafe_allow_html=True)
@@ -274,13 +299,22 @@ def _set_nav_from_sidebar(view: str) -> None:
     """Update navigation before Streamlit instantiates the compatibility radio widget."""
     legacy = _legacy_for_view(view)
     st.session_state["redesign_view"] = view
+    st.session_state["studio_menu_open"] = False
     st.session_state["nav_page"] = legacy
     st.session_state["_nav_radio_last"] = legacy
     st.query_params["view"] = view
     st.query_params["page"] = legacy
 
 
+def _toggle_menu() -> None:
+    st.session_state["studio_menu_open"] = not st.session_state.get("studio_menu_open")
+    st.session_state["sst_sidebar_collapsed"] = False
+
+
 def _toggle_sidebar() -> None:
+    if st.session_state.get("studio_menu_open"):
+        st.session_state["studio_menu_open"] = False
+        return
     st.session_state["sst_sidebar_collapsed"] = not bool(st.session_state.get("sst_sidebar_collapsed"))
 
 
@@ -292,7 +326,9 @@ def sidebar_nav() -> str:
     preexisting_nav = st.session_state.get("nav_page")
     query_view = str(st.query_params.get("view") or "")
     query_page = str(st.query_params.get("page") or "")
-    if query_view in VIEW_LABELS and pending not in LEGACY_VIEW:
+    if pending in VIEW_LABELS:
+        _set_nav_from_sidebar(pending)
+    elif query_view in VIEW_LABELS and pending not in LEGACY_VIEW:
         st.session_state["redesign_view"] = query_view
         st.session_state["nav_page"] = _legacy_for_view(query_view)
         st.session_state["_nav_radio_last"] = _legacy_for_view(query_view)
@@ -316,13 +352,14 @@ def sidebar_nav() -> str:
     st.sidebar.markdown(
         "<div class='sst-brand'><div class='sst-brand-mark'>S</div><div>"
         "<p class='sst-brand-name'>S<span>STORY</span>TOOL</p>"
-        f"<p class='sst-brand-version'>{'MOCK PREVIEW' if MOCK_UI else 'CONTENT AUTOMATION'} · V1</p></div></div>",
+        f"<p class='sst-brand-version'>{'MOCK PREVIEW' if MOCK_UI else 'CONTENT STUDIO'}</p></div></div>",
         unsafe_allow_html=True,
     )
     compact = bool(st.session_state.get("sst_sidebar_collapsed"))
     with st.sidebar.container(key="sst-collapse-shell"):
         st.button(
-            "›" if compact else "Thu gọn sidebar  ‹",
+            "›" if compact else "‹",
+            help="Mở rộng sidebar" if compact else "Thu gọn sidebar",
             key="sst_sidebar_collapse",
             use_container_width=True,
             on_click=_toggle_sidebar,
@@ -344,7 +381,10 @@ def sidebar_nav() -> str:
         #stSidebar .st-key-sst_nav_queue button::after {{ content:"{queued}"; }}
     </style>""")
     for group, keys in (("Workspace", ("overview", "stories", "queue")),
-                        ("Toolkit", ("create", "assets", "audio")), ("System", ("settings",))):
+                        ("Sản xuất", ("create", "assets", "audio", "presets")),
+                        ("Facebook", ("accounts", "pages", "calendar", "history")),
+                        ("Tự động hóa", ("stock", "auto", "follow", "repost")),
+                        ("Hệ thống", ("reports", "sync", "settings", "admin"))):
         st.sidebar.markdown(f"<div class='sst-nav-label'>{group}</div>", unsafe_allow_html=True)
         for key in keys:
             label = "Thư viện media" if key == "assets" else VIEW_LABELS[key]
@@ -359,13 +399,6 @@ def sidebar_nav() -> str:
         st.session_state["redesign_view"] = view
     st.session_state["_nav_radio_last"] = choice
 
-    st.sidebar.markdown(
-        "<div class='sst-mode'><div class='sst-mode-top'><span class='sst-dot'></span><span>LOCAL MODE</span><span class='sst-live'>LIVE</span></div>"
-        "<strong>Dữ liệu nằm trên máy bạn</strong><p>Không gửi file workspace ra ngoài. API chỉ chạy khi bạn chủ động bấm.</p></div>",
-        unsafe_allow_html=True,
-    )
-    import paths
-    st.sidebar.markdown(f"<div class='sst-sidebar-note'>● {_safe(paths.home().name)} · {datetime.now():%H:%M}</div>", unsafe_allow_html=True)
     st.query_params["view"] = view
     st.query_params["page"] = _legacy_for_view(view)
     return view
@@ -375,7 +408,7 @@ def _status(status: str, label: str) -> str:
     return f"<span class='sst-badge {status}'>{_safe(label)}</span>"
 
 
-def render_overview() -> None:
+def render_overview(details=False) -> None:
     import grid
     import stories as stories_module
 
@@ -387,10 +420,10 @@ def render_overview() -> None:
     review = sum(any(row.get(step) in {"error", "missing", "stale"} for step in states) for row in story_rows)
     flow = grid.RUNNER.snapshot()["flow_by_root"].get(str(root), {})
     running = sum("running" in steps.values() for steps in flow.values())
-    create, refresh = heading("WORKSPACE OVERVIEW", "Một nơi cho toàn bộ story",
-                              "Theo dõi pipeline, xử lý bài cần chú ý và bắt đầu story mới từ cùng một workspace.", actions=2)
-    nav_button(create, "Tạo story", "create", "sst-new", True)
-    refresh.button("Làm mới", key="sst-refresh", use_container_width=True)
+    if not details:
+        create, refresh = heading("WORKSPACE OVERVIEW", "Tổng quan", "Tiến độ sản xuất", actions=2)
+        nav_button(create, "Tạo story", "create", "sst-new", True)
+        refresh.button("Làm mới", key="sst-refresh", use_container_width=True)
     metrics = [("Tổng stories", total, "Trong workspace", "cyan"), ("Đang xử lý", running, "Worker local", "amber"),
                ("Đã hoàn tất", done, "Đủ B1 – B4", "green"), ("Cần xem lại", review, "Lỗi hoặc thiếu file", "red")]
     st.markdown("<div class='sst-metrics'>" + "".join(
