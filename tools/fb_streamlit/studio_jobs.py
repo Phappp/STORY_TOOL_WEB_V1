@@ -28,6 +28,34 @@ STATES = {
 }
 
 
+def reel_readiness(workspace, sid: str) -> tuple[bool, str]:
+    """Kiểm tra gói nội dung tối thiểu mà Facebook Reel nhận được.
+
+    B3 không được gửi vào payload Facebook, nhưng vẫn là một phần bắt buộc của gói
+    StoryTool hoàn tất. Nhờ vậy trạng thái hoàn tất trong Studio đồng nhất với pipeline.
+    """
+    try:
+        folder = stories.story_dir(Path(workspace), sid)
+        states = stories.states(Path(workspace), sid)
+        checks = (
+            ("B1", stories.step_text(workspace, sid, "b1")),
+            ("B2", stories.image_of(workspace, sid)),
+            ("B3", stories.step_text(workspace, sid, "b3")),
+            ("B4", stories.video_of(workspace, sid)),
+        )
+    except (OSError, ValueError, stories.WorkspaceError):
+        return False, "Không đọc được story."
+    for step in ("b1", "b2", "b3"):
+        if states.get(step) != stories.DONE:
+            return False, f"{step.upper()} chưa hoàn tất."
+    for label, value in checks:
+        if not value or (hasattr(value, "is_file") and (not value.is_file() or value.stat().st_size <= 0)):
+            return False, f"Thiếu {label}."
+    if not folder.is_dir():
+        return False, "Thiếu thư mục story."
+    return True, ""
+
+
 def digest(path):
     with path.open("rb") as f:
         h = hashlib.sha256()
@@ -38,8 +66,10 @@ def digest(path):
 
 def content(ws, sid, kind, caption):
     folder = stories.story_dir(ws, sid)
-    if not folder.is_dir() or not caption.strip() or kind not in ("feed", "photo", "reel"):
-        raise ValueError("Cần story, caption và định dạng hợp lệ.")
+    if kind != "reel":
+        raise ValueError("StoryTool chỉ đăng Facebook bằng B4 dưới dạng Reel.")
+    if not folder.is_dir() or not caption.strip():
+        raise ValueError("Cần story và caption B1.")
     file = {"feed": None, "photo": stories.image_of, "reel": stories.video_of}[kind]
     if file is None:
         return "", hashlib.sha256(caption.strip().encode()).hexdigest()
@@ -132,7 +162,12 @@ def check(root, job):
         raise ValueError("Định danh Trang hoặc máy quản lý đã thay đổi.")
     if job.get("source") != "sstorytool":
         raise ValueError("Lịch cũ cần duyệt lại với nguồn StoryTool.")
+    if job.get("kind") != "reel":
+        raise ValueError("StoryTool chỉ cho AutoPost nhận B4 dưới dạng Reel.")
     ws = Path(job["workspace"])
+    ready, reason = reel_readiness(ws, job["sid"])
+    if not ready:
+        raise ValueError(f"Story chưa đủ gói Reel để AutoPost: {reason}")
     if content(ws, job["sid"], job["kind"], job["caption"]) != (job["media"], job["digest"]):
         raise ValueError("Nội dung đã thay đổi. Cần duyệt lại.")
     if job["kind"] != "reel":

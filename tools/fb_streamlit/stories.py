@@ -546,6 +546,7 @@ def save_ref(root: Path, sid: str, src, url: str = "") -> dict:
     return save_story(root, sid, story)
 
 
+@serialized
 def patch_ref_urls(root: Path, sid: str, updates: dict[str, str]) -> int:
     """Ghi `url` vào refs/ref.json cho từng file tương đối (`refs/ref_N.jpg`) đang thiếu.
 

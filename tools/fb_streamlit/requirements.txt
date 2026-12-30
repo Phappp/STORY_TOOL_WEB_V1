@@ -4,3 +4,5 @@ python-dotenv>=1.0
 truststore>=0.10
 
 playwright>=1.48
+requests>=2.32,<3
+Pillow>=11,<14

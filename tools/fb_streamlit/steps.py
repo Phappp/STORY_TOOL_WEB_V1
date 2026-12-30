@@ -77,6 +77,7 @@ class Result:
     lines: list[str] = field(default_factory=list)
 
 
+@stories.serialized
 def set_b0(root: Path, sid: str, **fields) -> dict:
     """state + metadata của B0 nằm trong story.json (block riêng, không lẫn với B1-B3).
 
@@ -146,6 +147,22 @@ def _extract_frame_from_video(root: Path, sid: str, url: str, data: dict) -> int
             return 0
 
 
+@stories.serialized
+def _commit_b0(root, sid, started, expected_text, *, caption=None, **fields):
+    """Check for edits after network I/O, while holding the same lock as manual updates."""
+    story = stories.load_story(root, sid)
+    if story.get("b0") != started["b0"] or story.get("created_at") != started.get("created_at"):
+        return False
+    if story.get("source") != started.get("source") or stories.input_text(root, sid) != expected_text:
+        set_b0(root, sid, state=stories.PENDING, detail="Nguồn hoặc nội dung đã thay đổi")
+        return False
+    if caption is not None:
+        stories.save_input(root, sid, caption)
+    if fields:
+        set_b0(root, sid, **fields)
+    return True
+
+
 def run_b0(root: Path, sid: str, url: str, extract=None, download=None) -> tuple[dict | None, str]:
     """B0: link FB -> input.txt (caption trích được) + refs/ (ảnh) + story['b0']. Trả (data|None, log).
 
@@ -159,31 +176,35 @@ def run_b0(root: Path, sid: str, url: str, extract=None, download=None) -> tuple
     if current.strip() and text_hash(current) != str(block.get("input_hash") or ""):
         return None, "B0: bỏ qua (input.txt đang có chữ sửa tay — xóa hoặc sửa input.txt rồi trích lại)"
     pending = block.get("pending")
-    if isinstance(pending, dict) and str(pending.get("caption") or "").strip():
+    if (isinstance(pending, dict) and str(pending.get("caption") or "").strip()
+            and (not block.get("url") or block["url"] == url)):
         # JSON import đã có caption + link ảnh ngay trong file -> B0 khỏi trích mạng, chỉ tải ảnh.
         local = {"caption": str(pending["caption"]),
                  "images": [{"url": str(u)} for u in (pending.get("images") or []) if str(u or "").strip()],
-                 "method": str(block.get("method") or "json"), "note": "caption từ file JSON import",
-                 "title": "", "stats": ""}
+                 "method": str(block.get("method") or "json"),
+                 "note": pending.get("note", "caption từ file JSON import"),
+                 "title": block.get("title", ""), "stats": block.get("stats", "")}
         extract = lambda _url: local  # noqa: E731 — một chỗ trích B0, hai nguồn (mạng / file import)
-    set_b0(root, sid, state=stories.RUNNING, url=url, detail="")
+    started = set_b0(root, sid, state=stories.RUNNING, url=url, detail="")
     try:
         data = extract(url)
     except Exception as exc:  # yt-dlp/http trả đủ loại lỗi — bài nào trích không được thì ghi rõ lên grid
-        set_b0(root, sid, state=stories.ERROR, url=url, detail=str(exc)[:350])
+        _commit_b0(root, sid, started, current, state=stories.ERROR, url=url, detail=str(exc)[:350])
         return None, f"B0 LỖI: {str(exc)[:200]}"
     caption = str(data.get("caption") or "")
     if not caption.strip():
-        set_b0(root, sid, state=stories.ERROR, url=url, detail="link không trả caption nào")
+        _commit_b0(root, sid, started, current, state=stories.ERROR, url=url, detail="link không trả caption nào")
         return None, f"B0 LỖI: {sid} không có caption ({data.get('method') or '?'})"
-    stories.save_input(root, sid, caption)
-    saved, failed = 0, 0
+    if not _commit_b0(root, sid, started, current, caption=caption if current != caption else None):
+        return None, "B0: giữ thay đổi mới của bài"
+    saved, failed = 0, []
     for img in (data.get("images") or []):
         try:
             stories.save_ref(root, sid, download(img["url"]), url=img["url"])
             saved += 1
         except Exception:
-            failed += 1
+            if img.get("url"):
+                failed.append(img["url"])
 
     # P41e: video/reel không có album ảnh -> tự cắt frame ở giây 2 làm ref cho B2
     if data.get("method") == "yt-dlp" and data.get("duration") and not (data.get("images") or []):
@@ -192,13 +213,16 @@ def run_b0(root: Path, sid: str, url: str, extract=None, download=None) -> tuple
             saved += frame_saved
 
     note = str(data.get("note") or "")
+    retry = None
     if failed:
-        note = (note + f" · không tải được {failed} ảnh")[:300]
-    text_now = stories.input_text(root, sid)
-    set_b0(root, sid, state=stories.DONE, url=url, detail="", note=note,
+        retry = {"caption": caption, "images": failed, "note": note}
+        note = (note + f" · không tải được {len(failed)} ảnh")[:300]
+    text_now = caption.strip()
+    if not _commit_b0(root, sid, started, text_now, state=stories.DONE, url=url, detail="", note=note,
            method=str(data.get("method") or ""), title=str(data.get("title") or ""),
-           stats=str(data.get("stats") or ""), refs=saved, words=len(text_now.split()),
-           input_hash=text_hash(text_now), pending=None)  # ảnh JSON đã nằm trong refs/ -> bản chờ không còn giá trị
+           stats=str(data.get("stats") or ""), refs=len(stories.refs_of(root, sid)), words=len(text_now.split()),
+           input_hash=text_hash(text_now), pending=retry):
+        return None, "B0: giữ thay đổi mới của bài"
     return data, f"B0: OK · {data.get('method') or '?'} · {len(text_now.split())} chữ · {saved} ảnh tham chiếu"
 
 

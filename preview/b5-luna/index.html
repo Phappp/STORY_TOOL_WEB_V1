@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>B5 · Đăng blog | SStoryTool</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101317;color:#eef2f4;font:13px/1.55 'Segoe UI',system-ui,sans-serif;--line:#2a3137;--muted:#a2adb5;--gold:#f1aa5b;--ok:#87d5ab;--red:#f19a93;color-scheme:dark}
+header{border-bottom:1px solid var(--line);background:#0e1114}header>div,main{max-width:1140px;margin:auto;padding:0 28px}
+header>div,.row,.brand,.tools,.item,.tag,.line{display:flex;align-items:center;gap:10px}header>div,.row,.item{justify-content:space-between}
+header>div{height:66px}.brand{letter-spacing:1px;font-weight:900}.brand i{font:bold italic 20px/32px system-ui;width:32px;border-radius:11px;text-align:center;color:#1f1914;background:linear-gradient(135deg,#ffcf76,#c36b3a)}
+.brand span,small,.muted{color:var(--muted)}small{font-size:12px}h1,h2,h3,p{margin:0}h1{font-size:27px;letter-spacing:-.9px}h2{font-size:15px}h3{font-size:14px}
+.tag{font-size:11px;font-weight:700;padding:4px 9px;color:var(--gold);border-radius:7px;background:#f1aa5b14;width:fit-content;white-space:nowrap;gap:6px}
+.tag:before{content:"";background:currentColor;border-radius:100%;width:6px;height:6px}.ok{color:var(--ok);background:#87d5ab12}.bad{color:var(--red);background:#f19a9312}.neutral{background:#ffffff09;color:#b6c3cd}
+.lead{margin:26px 0 20px}.lead p{color:var(--muted);margin-top:3px}.grid{display:grid;grid-template-columns:1.17fr 1fr;gap:16px;align-items:start}
+section{background:#171c21;border-radius:14px;border:1px solid var(--line);min-width:0;overflow:hidden}
+.pad{padding:18px 20px}.top{border-bottom:1px solid var(--line);padding:15px 20px}.seg{display:flex;gap:5px;background:#101419;padding:4px;border-radius:10px;margin-bottom:16px}
+button,select{background:#1e242a;color:#e8edf0;padding:9px 12px;border:1px solid #333b41;border-radius:8px;font:600 12px/1.35 'Segoe UI',system-ui;cursor:pointer}
+button:hover:not(:disabled),select:hover{border-color:var(--gold)}button:disabled{cursor:default;opacity:.5}button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.seg button{flex:1;border-color:transparent;background:none;color:var(--muted)}.seg [aria-pressed=true]{background:#282d32;color:white;box-shadow:0 1px 4px #0004}
+.field{display:block;margin-bottom:12px;font-size:12px;color:#bcc5ca}select{display:block;width:100%;padding:10px;margin-top:6px}.tools select{margin:0;max-width:230px}
+.line{justify-content:space-between;padding:8px 0;color:var(--muted);font-size:12px}.line b{color:#e3e8ec}.line+.line{border-top:1px solid var(--line)}
+.notice{padding:13px 15px;border:1px solid currentColor;border-radius:10px;margin:13px 0 15px;background:#f1aa5b0b;color:var(--gold);border-color:#f1aa5b44}
+.notice.ok{color:var(--ok);background:#87d5ab0a;border-color:#87d5ab40}.notice.bad{color:var(--red);background:#f19a930a;border-color:#f19a9340}
+.notice p{font-size:12px;margin-top:4px;color:#ccd3d8}.primary{background:var(--gold);color:#20170c;border:0;font-weight:750;padding:11px 15px}.primary:hover:not(:disabled){background:#ffbf73}
+.foot{margin-top:14px;font-size:12px;color:var(--muted)}.item{padding:14px 20px;border-bottom:1px solid var(--line)}.item>div:first-child{min-width:0}
+.item h3{font-size:13px;margin-bottom:3px}.item small{display:block;overflow-wrap:anywhere}.active{background:#f1aa5b07;box-shadow:inset 3px 0 var(--gold)}
+.steps{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:14px}.steps>div{font-size:11px;color:var(--muted);text-align:center;padding-top:6px;border-top:3px solid #353e45}
+.steps .past{border-color:var(--ok);color:var(--ok)}.steps .now{border-color:var(--gold);color:var(--gold)}
+details{margin-top:16px;background:#151a1e;border-radius:12px;border:1px solid var(--line);padding:14px 18px}summary{cursor:pointer;font-weight:650}details p{margin:8px 0;color:#c6d0d6}
+code{font:12px Consolas,monospace;color:#b9d9df}#history{padding:0;list-style:none;margin:12px 0 0}#history li{font-size:12px;padding:6px 0;color:#ccd3d8}#history span{color:#8996a0;margin-right:10px}
+.log{margin-top:16px}.log h2{font-size:13px}.aside{margin:14px 0 30px}#verify[hidden]{display:none}
+@media(max-width:800px){.grid{grid-template-columns:1fr}main,header>div{padding:0 14px}.lead{align-items:start;flex-direction:column}.brand span{display:none}.tools{flex-wrap:wrap}.pad,.item,.top{padding:14px}.lead{margin-top:15px}.tag{white-space:normal}.tools select{max-width:100%}}
+.tools label,.tools button{white-space:nowrap}.tools select{width:218px}
+@media(max-width:460px){.tools label{width:100%}.tools select{flex:1;min-width:0}}
+</style>
+<header><div><div class="brand"><i>S</i> SSTORYTOOL <span> / &nbsp; STORIES &nbsp; / &nbsp; B5</span></div><span class="tag neutral">MÔ PHỎNG · OFFLINE</span></div></header>
+<main>
+<div class="lead row"><div><h1>Đăng blog</h1><p>Workspace mẫu · DANMACH</p></div>
+<div class="tools"><label for="scenario">Tình huống</label><select id="scenario">
+<option value="blocked">403 · Chưa cấp quyền IP</option><option value="ready">Đã cấp quyền</option><option value="offline">Luna chưa mở</option><option value="missing">Chưa có token</option><option value="auth">401 · Cần xác thực</option><option value="limit">429 · Giới hạn lượt gửi</option><option value="unknown">Mất kết nối sau khi gửi</option>
+</select><button id="reset">Đặt lại</button></div></div>
+<div class="grid"><section><div class="top row"><h2>Kết nối website</h2><span id="badge" class="tag"></span></div>
+<div class="pad"><div class="seg" aria-label="Phương thức"><button id="luna" aria-pressed="true">Luna Media Studio</button><button id="browser" aria-pressed="false">Trình duyệt</button></div>
+<label class="field">Website đích<select id="site"><option>news.example</option><option>journal.example</option></select></label>
+<div class="line"><span>Phương thức</span><b id="method"></b></div>
+<div class="line"><span id="accessLabel"></span><b id="access"></b></div>
+<div class="line"><span>Quyền đăng</span><b id="rights"></b></div>
+<div class="notice" id="notice" role="status"><h3 id="title"></h3><p id="reason"></p></div>
+<div class="row"><button id="check">Kiểm tra mô phỏng</button><button class="primary" id="run">Chạy thử B5</button></div>
+<p class="foot" id="hint"></p></div></section>
+<div><section><div class="top row"><h2>Hàng đợi B5</h2><small>3 story mẫu</small></div>
+<div class="item active"><div><h3>Mùa đông bên cảng Copenhagen</h3><small id="article">story_143 · Đủ B1–B4</small></div><span id="state" class="tag"></span></div>
+<div class="item"><div><h3>Chuyến tàu cuối ngày ở Aarhus</h3><small>story_142 · Đang ghép video</small></div><span class="tag neutral">Chờ B4</span></div>
+<div class="item"><div><h3>Những ngôi nhà trên đảo Ærø</h3><small>story_141 · Đã lưu liên kết</small></div><span class="tag ok">Đã đăng</span></div>
+<div class="pad"><div class="row"><h2>Tiến độ bài 143</h2><button id="verify" hidden>Đối soát mẫu</button></div>
+<div class="steps" id="steps"><div>Dữ liệu</div><div>Kết nối</div><div>Ảnh bìa</div><div>Đăng bài</div><div>Lưu link</div></div></div></section>
+<section class="log pad"><h2>Nhật ký thử nghiệm</h2><ul id="history" aria-live="polite"></ul></section></div></div>
+<details class="aside"><summary>Dữ liệu gửi cho Luna</summary>
+<p><b>B1</b> → Tiêu đề tối đa 200 ký tự. Nếu caption dài, dùng tiêu đề trong bài SEO hoặc yêu cầu kiểm tra.</p>
+<p><b>B2</b> → Ảnh bìa tối đa 10 MB. <b>B3</b> → Nội dung HTML đã làm sạch. <b>B4</b> → Điều kiện chạy, video dành cho Reel.</p>
+<p><b>B5</b> → Lưu ID và liên kết khi Luna xác nhận. Nếu chưa rõ kết quả, tạm giữ bài để đối soát.</p>
+<p>Đây là bản mô phỏng. Không đọc token, không kết nối mạng và không ghi dữ liệu vào StoryTool.</p></details>
+</main>
+<script>
+const $=id=>document.getElementById(id), text=(id,s)=>$(id).textContent=s;
+let luna=true,phase=0,busy=false,review=false,done=false,owner='',timer;
+const cases={
+ blocked:['Chờ cấp quyền','Chưa được phép đăng','Nếu IP bị chặn, hãy nhờ quản trị viên kiểm tra chính sách cho API đăng bài và tải ảnh. Tạm giữ B5 của website này.'],
+ offline:['Ngoại tuyến','Không tìm thấy Luna','Mở Luna trên máy này rồi kiểm tra lại kết nối cục bộ.'],
+ missing:['Thiếu token','Website chưa có token','Cấu hình token trong Luna cho đúng website. StoryTool chỉ đọc trạng thái đã cấu hình.'],
+ auth:['Cần xác thực','Xác thực bị từ chối','Kiểm tra thông tin xác thực và quyền đăng với quản trị viên.'],
+ limit:['Tạm hoãn','Đã vượt giới hạn yêu cầu','Dừng gửi thêm bài. Kiểm tra hạn mức trước khi tiếp tục.'],
+ ready:['Sẵn sàng','Có thể chạy thử','Mô phỏng website đã cấp quyền. Chỉ bài đủ B1–B4 và chưa có liên kết được gửi.'],
+ unknown:['Thử mất kết nối','Thử tình huống chưa rõ kết quả','Sau khi gửi, hệ thống sẽ mất phản hồi. Bài phải được đối soát trước khi có thể gửi lại.']
+};
+function log(msg){const li=document.createElement('li'),t=document.createElement('span');t.textContent=new Date().toLocaleTimeString('vi-VN');li.append(t,msg);$('history').prepend(li);if($('history').children.length>4)$('history').lastChild.remove()}
+function render(){
+ const s=$('scenario').value,ready=['ready','unknown'].includes(s),bad=['auth','offline'].includes(s);
+ const [tag,title,reason]=cases[s],tone=ready?'ok':bad?'bad':'';
+ text('badge',tag);$('badge').className='tag '+tone;
+ text('method',luna?'Luna · 127.0.0.1:5010':'Chromium · Phiên đã lưu');
+ text('accessLabel',luna?'Token BlogBio':'Phiên đăng nhập');
+ text('access',luna?(s==='offline'?'Chưa kiểm tra':s==='missing'?'Chưa cấu hình':'Luna quản lý'):(s==='auth'?'Cần đăng nhập':'Đã đăng nhập'));
+ text('rights',ready?'Đã cấp trong mô phỏng':s==='blocked'?'IP chưa được cấp quyền':'Chưa xác nhận');
+ text('title',review?'Cần đối soát bài 143':done?'Đã lưu liên kết mẫu':title);
+ text('reason',review?'Có thể website đã lưu bài. Kiểm tra lịch sử và URL trên đúng website trước khi thử lại.':done?'Đã khóa gửi lại cùng story, kể cả khi thay đổi phương thức.':reason);
+ $('notice').className='notice '+(review?'':done?'ok':tone);
+ text('hint',luna?'Token BlogBio ở lại trong Luna. Cả hai ứng dụng dùng kết nối mạng của máy này.':'Giữ luồng Chromium hiện có. Không tự đổi phương thức khi website từ chối truy cập.');
+ text('state',done?'Đã đăng':review?'Đối soát':busy?'Đang xử lý':ready?'Sẵn sàng':'Tạm giữ');
+ $('state').className='tag '+(done?'ok':review?'bad':'');
+ text('article',done?owner+'/blog/mua-dong-143':review?'story_143 · '+owner:'story_143 · Đủ B1–B4');
+ $('run').disabled=!ready||busy||review||done;
+ $('verify').hidden=!review;
+ for(const id of ['scenario','site','luna','browser','check']) $(id).disabled=busy;
+ for(const o of $('scenario').options) o.disabled=!luna&&['offline','missing'].includes(o.value);
+ $('luna').setAttribute('aria-pressed',luna);$('browser').setAttribute('aria-pressed',!luna);
+ [...$('steps').children].forEach((n,i)=>n.className=i<phase?'past':i===phase?'now':'');
+}
+function configure(){if(!luna&&['missing','offline'].includes($('scenario').value))$('scenario').value='blocked';if(!done&&!review)phase=1;render()}
+$('scenario').onchange=configure;
+$('site').onchange=()=>{if(['ready','unknown'].includes($('scenario').value))$('scenario').value='blocked';configure()};
+for(const id of ['luna','browser'])$(id).onclick=()=>{luna=id==='luna';configure()};
+$('check').onclick=()=>{log($('site').value+' · '+cases[$('scenario').value][0]);configure()};
+$('run').onclick=()=>{
+ if(busy||done||review||$('run').disabled)return;
+ busy=true;phase=1;owner=$('site').value;log('Đã kiểm tra B1–B4');render();
+ timer=setInterval(()=>{
+ phase++;
+ if(phase===2)log(luna?'Luna đã nhận dữ liệu mẫu':'Đã mở trình soạn bài mẫu');
+ if(phase===3)log('Đã tải ảnh bìa mẫu');
+ if(phase===4){review=$('scenario').value==='unknown';log(review?'Mất phản hồi · Chặn gửi lại':'Website trả về liên kết mẫu')}
+ if(review||phase===5){busy=false;clearInterval(timer);done=!review;if(done)log('Đã lưu liên kết bài 143')}
+ render()},600);
+};
+$('verify').onclick=()=>{review=false;done=true;phase=5;log('Tìm thấy bài 143 trên '+owner+' · Đã lưu link mẫu');render()};
+$('reset').onclick=()=>{clearInterval(timer);luna=true;busy=review=done=false;owner='';$('site').selectedIndex=0;$('scenario').value='blocked';$('history').replaceChildren();configure();log('Dữ liệu mẫu · Chưa gửi bài')};
+$('reset').click();
+</script></html>

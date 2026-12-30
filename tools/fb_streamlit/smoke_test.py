@@ -1392,9 +1392,9 @@ check("P15b B4 chỉ vào luồng nền khi P25c nói 'ghép được' (có ffmp
       and row_b4["queued"] and row_b4["queue_pos"] == 1
       and ga.count_buckets(fbgrid.rows_for(b4_ctx))["queued"] == 1)
 js_b4 = Path(__file__).resolve().parent.joinpath("grid_frontend", "index.html").read_text(encoding="utf-8")
-check("P15b lưới có viên pill thứ 5: ô B4 cùng hàng B0-B3, cột đủ rộng cho 5 pill và có tab modal riêng",
-      'const GRID_STEPS = ["b0", "b1", "b2", "b3", "b4"];' in js_b4
-      and 'label: "B0 B1 B2 B3 B4", w: 198, min: 192' in js_b4
+check("Lưới đủ chỗ cho B0–B5 và giữ tab video B4",
+      'const GRID_STEPS = ["b0", "b1", "b2", "b3", "b4", "b5"];' in js_b4
+      and 'label: "B0 B1 B2 B3 B4 B5", w: 234, min: 228' in js_b4
       and '["b4", "B4"]' in js_b4)  # P20: nhãn tab chỉ còn tên B
 check("P15b state ô B4 lấy từ row.b4 (state riêng như B0), bấm một lần là mở modal chứ không copy",
       'if (step === "b0" || step === "b4") return String(row[step] || "pending");' in js_b4
@@ -2938,8 +2938,9 @@ check("P13b viên pill B0-B3 không còn gán title — hết tooltip mặc đ�
 check("P13b thẻ hover mang đủ dữ liệu legacy-style: trạng thái + ghi chú + provider/model/cách/lúc + cách dùng",
       'Luồng nền: ' in js_p13 and 'Ghi chú: ' in js_p13 and "(row.hint || {})[step]" in js_p13
       and 'Cách dùng: ' in js_p13)
-check("P13b sig ô steps tính cả hint + b4rec — sửa pill là nội dung thẻ đổi theo, không phải đợi dựng lại lưới",
-      "row.detail, row.b0meta, row.b4meta, row.flow, row.hint, row.b4rec]);" in js_p13)
+check("P13b ô tiến độ cập nhật cả gợi ý, B4 và trạng thái đăng B5",
+      "row.detail, row.b0meta, row.b4meta, row.flow, row.hint, row.b4rec," in js_p13
+      and "row.link, row.queued, row.web_publish, row.b0refs, b0FallbackOn(), newsItemOf(row.id).state" in js_p13)
 check("P13b thẻ là một node pointer-events:none, z-index cao, ẩn hiện theo con trỏ (không rerender lưới)",
       ".sqtip { position:fixed; z-index:2147483500; pointer-events:none;" in js_p13
       and 'document.addEventListener("pointerover"' in js_p13
@@ -3113,8 +3114,8 @@ check("P8ii mỗi trạng thái có viền riêng và ô bước cao 26px",
       "--running-b:rgba(241,170,91,.35)" in js_p8i and "--done-b:rgba(145,212,160,.28)" in js_p8i
       and "border:1px solid var(--pending-b)" in js_p8i
       and "button.sq { min-width:32px; height:26px" in js_p8i and "border-radius:6px" in js_p8i)
-check("P8ii cột steps đủ chỗ cho 5 pill (B0-B4), prefs cũ không cắt chữ",
-      'key: "steps"' in js_p8i and "w: 198, min: 192" in js_p8i)
+check("P8ii cột steps đủ chỗ cho B0–B5, prefs cũ không cắt chữ",
+      'key: "steps"' in js_p8i and "w: 234, min: 228" in js_p8i)
 check("P8ii phông lót khi mở rộng cũng tối — lưới tối mà lót trắng thì loé trắng giữa hai lần vẽ",
       js_p8i.count("background:#101821") == 2)
 
@@ -8172,7 +8173,7 @@ check("P33b grid_actions: scan_refusals() đọc caption.txt+seo.md bằng is_re
       "trả {kind: 'refusal_scan', refused, line, ids}",
       "def scan_refusals(ctx: Ctx) -> dict:" in _p33b_ga
       and "is_refusal(text)" in _p33b_ga
-      and 'stories.save_step_text(ctx.root, sid, step, text,' in _p33b_ga
+      and 'stories.set_step_state(ctx.root, sid, step, stories.REFUSED' in _p33b_ga
       and '"kind": "refusal_scan"' in _p33b_ga
       and "refused.append" in _p33b_ga)
 check("P33b grid.py: event 'refusal_scan' trong IO_SOURCES + _io_dispatch gọi ga.scan_refusals",

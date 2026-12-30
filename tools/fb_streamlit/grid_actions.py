@@ -1764,10 +1764,16 @@ def scan_ref_urls(ctx: Ctx) -> dict:
         manifest = {str(item.get("file") or ""): str(item.get("url") or "")
                     for item in stories.ref_manifest(ctx.root, sid)}
         per_sid.append((sid, files, manifest))
-        for rel, url in manifest.items():
+    if not any(not manifest.get(f"{stories.REFS_DIR}/{path.name}")
+               for _, files, manifest in per_sid for path in files):
+        return {"kind": "ref_scan", "matched": 0, "unmatched": 0, "sample": [], "ids": [],
+                "line": "Không có ảnh nào thiếu link trong workspace."}
+    for sid, files, manifest in per_sid:
+        for path in files:
+            url = manifest.get(f"{stories.REFS_DIR}/{path.name}")
             if not url:
                 continue
-            h = _sha1_file(stories.story_dir(ctx.root, sid) / rel)
+            h = _sha1_file(path)
             if h:
                 hash_to_url.setdefault(h, url)
     matched = 0
@@ -1802,6 +1808,17 @@ def scan_ref_urls(ctx: Ctx) -> dict:
             "sample": sample, "line": line, "ids": touched}
 
 
+@stories.serialized
+def _flag_refusal(ctx, sid, step, text):
+    current = stories.load_story(ctx.root, sid)
+    if (current.get(step) or {}).get("state") != stories.DONE:
+        return False
+    if stories.step_text(ctx.root, sid, step) != text:
+        return False
+    stories.set_step_state(ctx.root, sid, step, stories.REFUSED, "Phát hiện phản hồi từ chối của AI")
+    return True
+
+
 def scan_refusals(ctx: Ctx) -> dict:
     """Toàn workspace: đọc caption.txt + seo.md bằng is_refusal(); đổi state từ DONE sang REFUSED.
 
@@ -1810,27 +1827,23 @@ def scan_refusals(ctx: Ctx) -> dict:
     """
     import steps as _steps
     refused: list[str] = []
-    checked = 0
+    checked = total = 0
     for sid in stories.list_story_ids(ctx.root):
         story = stories.load_story(ctx.root, sid)
-        touched = False
         for step in ("b1", "b3"):
             block = story.get(step) or {}
+            if block.get("state") == stories.REFUSED:
+                total += 1
             if str(block.get("state") or "") != stories.DONE:
                 continue
-            folder = stories.story_dir(ctx.root, sid)
-            text = (folder / stories.STEP_FILE[step]).read_text(encoding="utf-8", errors="replace") \
-                   if (folder / stories.STEP_FILE[step]).is_file() else ""
-            if _steps.is_refusal(text):
-                stories.save_step_text(ctx.root, sid, step, text,
-                                       refused=True,
-                                       refusal_note="Quét P33a: nội dung là lời từ chối AI (state từng ghi done)",
-                                       provider=str(block.get("provider") or ""),
-                                       model=str(block.get("model") or ""))
+            try:
+                text = stories.step_text(ctx.root, sid, step)
+            except UnicodeDecodeError:
+                continue
+            if _steps.is_refusal(text) and _flag_refusal(ctx, sid, step, text):
                 refused.append(f"{sid}/{step}")
-                touched = True
+                total += 1
             checked += 1
-        # touched chưa được dùng (lỗi import) — giữ để extension
     if not checked:
         line = "Không có file caption.txt hay seo.md nào trong workspace."
     else:
@@ -1843,6 +1856,7 @@ def scan_refusals(ctx: Ctx) -> dict:
         else:
             line = f"✓ Đã quét {checked} file — không có nội dung nào là từ chối AI."
     return {"kind": "refusal_scan", "refused": len(refused), "line": line,
+            "total": total, "checked": checked,
             "ids": sorted({r.split("/")[0] for r in refused})}
 
 
@@ -2598,8 +2612,7 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             out.lines, out.touched = [f"{sid}: Link = {url or '(trống)'}."], [sid]
         elif source == "source_save":
             # P23c: bài tạo tay không có link nguồn thì thêm vào đây — `ws_dup_index` đọc `source`
-            # nên lượt import kế tiếp luật `link` sẽ bắt được. Không tự chạy B0: anh muốn trích
-            # caption/ảnh thì bấm B0 riêng, ô này chỉ ghi chữ vào story.json.
+            # nên lượt import kế tiếp luật `link` sẽ bắt được. B0 tự động do luồng nền quản lý.
             url = clean_url(event.get("value"))
             stories.update_story(ctx.root, sid, source=url)
             out.lines, out.touched = [f"{sid}: Nguồn = {url or '(trống)'}."], [sid]

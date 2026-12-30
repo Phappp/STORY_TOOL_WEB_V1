@@ -261,16 +261,8 @@ def compose(s, old=None, selected=None):
         slug = page_select(s, "target_" + (old["id"] if old else "new"))
     if not slug:
         return
-    kinds = {"feed": "Chữ", "photo": "Ảnh", "reel": "Reel"}
-    preferred = "reel" if stories.video_of(ws, sid) else "photo" if stories.image_of(ws, sid) else "feed"
-    kind = st.radio(
-        "Định dạng",
-        list(kinds),
-        format_func=kinds.get,
-        horizontal=True,
-        index=list(kinds).index(old["kind"] if old else preferred),
-        key="kind_" + (old["id"] if old else str(ws) + "/" + sid),
-    )
+    kind = "reel"
+    st.info("Facebook StoryTool luôn lấy video B4 và đăng dưới dạng Reel.")
     caption = st.text_area(
         "Caption Facebook",
         value=old["caption"] if old else stories.step_text(ws, sid, "b1"),
@@ -293,16 +285,6 @@ def compose(s, old=None, selected=None):
                 placeholder=stories.load_story(ws, sid).get("link") or "https://",
                 key="link_" + sid,
             )
-    else:
-        if (
-            kind == "photo"
-            and (photo := stories.image_of(ws, sid))
-            and data.visible(photo, stories.story_dir(ws, sid))
-        ):
-            st.image(str(photo), width=140)
-        st.caption("Đăng qua Page API · Không tự gắn nhãn AI.")
-        if reason := connection(s.pages[slug].get("page_id")):
-            st.info(reason + " Bạn vẫn có thể lưu nháp.")
     dt = when(old) if old and old["at"] > time.time() else datetime.now(jobs.VN) + timedelta(minutes=15)
     immediate = st.toggle("Đăng ngay sau khi duyệt", value=bool(old and old.get("immediate")))
     a, b = st.columns(2)
@@ -373,7 +355,11 @@ def preview_content(j):
 @st.dialog("Duyệt nội dung", width="large")
 def review(j):
     preview_content(j)
-    reason = connection(j["page_id"]) if j["kind"] != "reel" else ""
+    reason = ""
+    try:
+        jobs.check(data.manager(), j)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        reason = str(exc)
     if reason:
         st.info(reason)
     else:

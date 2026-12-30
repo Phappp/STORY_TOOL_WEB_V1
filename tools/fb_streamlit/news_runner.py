@@ -23,7 +23,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import blogbio_publisher as blogbio
+import blogbio_sites
 import stories
+import web_publisher as wp
 
 DEFAULT_SITE = "https://usnewspv247.danhngon.pro"
 # kind = việc của cả lô. UI chỉ gửi id đang nằm trong hàng đợi; runner vẫn kiểm tra lại
@@ -99,6 +102,8 @@ class Job:
     error: int = 0
     skipped: int = 0
     items: dict[str, dict] = field(default_factory=dict)
+    ticket: object | None = None
+    blogbio_id: str = ""
 
     @property
     def busy(self) -> bool:
@@ -117,10 +122,29 @@ class NewsRunner:
         self._message = ""
         self._login: dict = {"site": "", "state": "idle", "message": "", "at": 0.0}
         self._login_thread: threading.Thread | None = None
+        self.cancel_epoch = 0
+
+    def publish_b5(self, root, sid, ticket) -> str:
+        """Only the grid's background B5 slot waits. Manual jobs share this worker."""
+        with self._cv:
+            while self._job and self._job.busy and not self._stopping and ticket.epoch == self.cancel_epoch:
+                self._cv.wait()
+            if self._stopping or ticket.epoch != self.cancel_epoch:
+                return "Đã dừng lượt đăng."
+            if self._login.get("state") in ("opening", "open"):
+                return "Đóng cửa sổ đăng nhập rồi chạy lại B5."
+            # Condition uses a reentrant lock. Attach the ticket before the worker wakes.
+            self.submit([sid], root, ticket.site, image_source=ticket.image_source, blogbio_id=ticket.site_id)
+            job = self._job
+            job.ticket = ticket
+            while job.busy and not self._stopping:
+                self._cv.wait()
+            item = job.items[sid]
+            return item["error"] or item["url"] or item["stage"]
 
     # ---------- grid gọi, luôn ở thread chính ----------
     def submit(self, ids, root: Path, site: str, kind: str = "publish", headed: bool = False,
-               image_source: str = "b2") -> str:
+               image_source: str = "b2", blogbio_id: str = "") -> str:
         """Nhận một lô đăng; trả dòng nói rõ đã nhận hay từ chối."""
         want = [str(i) for i in (ids or []) if str(i)]
         kind = kind if kind in KINDS else "publish"
@@ -138,7 +162,7 @@ class NewsRunner:
             for sid in want:
                 items[sid] = {"state": ITEM_IDLE, "stage": "Chờ tới lượt", "pct": 0,
                               "elapsed": 0.0, "started": 0.0, "url": "", "error": ""}
-            self._job = Job(ids=want, root=Path(root), site=site, kind=kind, headed=headed,
+            self._job = Job(ids=want, root=Path(root), site=site, kind=kind, headed=headed, blogbio_id=blogbio_id,
                             image_source=image_source if image_source in ("b2", "auto") else "b2", items=items)
             self._message = f"Đã nhận {len(want)} bài — đăng tuần tự trên {site}."
             self._ensure_worker()
@@ -150,6 +174,8 @@ class NewsRunner:
     def cancel(self) -> str:
         """Đặt cờ dừng: bài đang chạy vẫn chạy cho xong Save, các bài sau không bắt đầu."""
         with self._cv:
+            self.cancel_epoch += 1
+            self._cv.notify_all()
             if self._job is None or not self._job.busy:
                 return "Không có lượt đăng nào đang chạy."
             self._job.cancel_requested = True
@@ -199,6 +225,8 @@ class NewsRunner:
             job = self._job
             base = {
                 "busy": bool(job and job.busy),
+                "workspace": str(job.root) if job else "",
+                "auto": bool(job and job.ticket),
                 "kind": job.kind if job else "",
                 "site": job.site if job else "",
                 "ids": list(job.ids) if job else [],
@@ -330,7 +358,10 @@ class NewsRunner:
                     item["pct"] = max(0, min(100, int(pct or 0)))
 
             try:
-                if _executor_takes_image(self.executor):
+                if job.blogbio_id:
+                    url = blogbio.publish(job.root, sid, job.site, job.blogbio_id, job.kind, on_stage,
+                                          job.image_source, job.ticket)
+                elif _executor_takes_image(self.executor):
                     url = self.executor(job.root, sid, job.site, job.kind, on_stage, job.headed,
                                         image_source=job.image_source) or ""
                 else:
@@ -343,6 +374,11 @@ class NewsRunner:
                     job.done += 1
             except Exception as exc:
                 detail = str(exc) or type(exc).__name__
+                if job.blogbio_id and not isinstance(exc, wp.PublishError):
+                    detail = "Lỗi xử lý BlogBio. Kiểm tra trạng thái bài trước khi thử lại."
+                if isinstance(exc, blogbio.SiteError):
+                    with self._cv:
+                        job.cancel_requested = True
                 state = ITEM_ERROR
                 pub = {}
                 try:
@@ -351,14 +387,16 @@ class NewsRunner:
                         state = ITEM_REVIEW
                 except Exception:
                     pass
-                if job.kind in ("publish", "republish", "retry", "new_post") and \
-                        pub.get("state") not in ("saving", "needs_review", "done"):
+                recorded = job.blogbio_id and pub.get("attempt") and pub.get("reason") == detail
+                if (job.kind in ("publish", "republish", "retry", "new_post") and not recorded
+                        and pub.get("state") not in ("saving", "needs_review", "done")):
                     # P31a: lỗi trước khi publish_one kịp đánh dấu `saving` vẫn phải sống
                     # trong story.json để modal qua các tick sau vẫn thấy "Lỗi" + lý do.
                     try:
-                        stories.update_story(job.root, sid,
-                                             web_publish={"state": "error", "site": job.site,
-                                                          "reason": detail[:1000], "at": time.time()})
+                        record = {"state": "error", "site": job.site, "reason": detail[:1000], "at": time.time()}
+                        if job.blogbio_id:
+                            record.update(method="blogbio", site_id=job.blogbio_id)
+                        stories.update_story(job.root, sid, web_publish=record)
                     except Exception:
                         pass
                 with self._cv:
@@ -383,14 +421,28 @@ class NewsRunner:
         """Lý do KHÔNG gọi Playwright cho bài này — kiểm tra lại state bền, không tin UI."""
         try:
             story = stories.load_story(job.root, sid)
+            if job.ticket:
+                return job.ticket.check(job.root, sid, story)
         except Exception as exc:
-            return f"Không đọc được story: {type(exc).__name__}: {exc}"
+            return f"Không thể đăng: {type(exc).__name__}: {exc}"
         pub = dict(story.get("web_publish") or {})
         state = str(pub.get("state") or "")
         if not story.get("queued"):
             # P41c: bị bỏ khỏi hàng đợi giữa lượt -> không đăng nữa (đang chạy dở thì
             # _run_job đã gọi executor rồi, không cắt giữa Save).
             return "Đã bỏ khỏi hàng đợi — không đăng."
+        if job.blogbio_id:
+            if reason := blogbio_sites.unavailable(job.site, job.blogbio_id):
+                return reason
+            if story.get("status") == "posted":
+                return "Bài đã đăng Facebook."
+            if job.kind == "retry":
+                if state != "error" or pub.get("method") != "blogbio" or pub.get("site") != job.site:
+                    return "Chỉ thử lại lỗi BlogBio trên đúng website."
+            elif job.kind != "publish" or pub:
+                return "Đã có lượt đăng. Kiểm tra lịch sử."
+        elif pub.get("method") == "blogbio" and state != "done":
+            return "Kiểm tra bài BlogBio trước khi đổi phương thức."
         if job.kind == "reconcile":
             if state not in ("saving", "needs_review"):
                 return "Không còn ở trạng thái cần đối soát."

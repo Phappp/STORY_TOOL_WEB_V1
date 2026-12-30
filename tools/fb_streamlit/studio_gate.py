@@ -37,6 +37,8 @@ def limits(s, job, now):
 def prepare(fbpm, root, job):
     jobs.check(root, job)
     slug = job["slug"]
+    if job.get("kind") != "reel":
+        raise ValueError("StoryTool chỉ chuyển B4 sang Facebook Reel.")
     meta = fbpm.page_meta(slug)
     folder = root / "pages" / slug / "posts" / ("studio-" + job["id"])
     post = {

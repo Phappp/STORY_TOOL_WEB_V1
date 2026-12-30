@@ -845,4 +845,13 @@ def publish_one(root: Path, sid: str, *, headed: bool = False, site: str = DEFAU
 def reconcile(root: Path, sid: str, url: str) -> None:
     """Operator verifies public link of an ambiguous publication before resuming."""
     verified = validate_public_url(url)
+    pub = stories.load_story(root, sid).get("web_publish") or {}
+    if pub.get("method") == "blogbio":
+        from blogbio_publisher import public_url
+        if pub.get("state") not in ("needs_review", "saving"):
+            raise PublishError("Bài không cần đối soát.")
+        verified = public_url(pub["site"], verified)
+        pub.pop("reason", None)
+        stories.update_story(root, sid, link=verified, web_publish=dict(pub, state="done", url=verified, at=time.time()))
+        return
     stories.update_story(root, sid, link=verified, web_publish={'state':'done', 'url':verified, 'at':time.time()})

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import studio_data as data
 import studio_jobs as jobs
+import stories
 
 
 class StudioTest(unittest.TestCase):
@@ -30,6 +31,9 @@ class StudioTest(unittest.TestCase):
         self.video = self.ws / "story_001/video.mp4"
         self.video.parent.mkdir(parents=True)
         self.video.write_bytes(b"test")
+        (self.video.parent / "caption.txt").write_text("caption", encoding="utf8")
+        (self.video.parent / "image.png").write_bytes(b"image")
+        (self.video.parent / "seo.md").write_text("seo", encoding="utf8")
         self.job = jobs.prepare(self.root, self.ws, "story_001", "travel", "reel", "caption", 2400, True)
 
     @staticmethod
@@ -404,12 +408,33 @@ def harness(params,profile):
         with self.assertRaises(ValueError):
             jobs.prepare(self.root, self.ws, "../story_001", "travel", "reel", "x", 2400, False)
 
+    def test_reel_requires_every_story_step(self):
+        expected = {"caption.txt": "B1", "image.png": "B2", "seo.md": "B3", "video.mp4": "B4"}
+        for name in expected:
+            path = self.video.parent / name
+            data = path.read_bytes() if path.suffix == ".png" else path.read_text(encoding="utf8")
+            path.unlink()
+            ready, reason = jobs.reel_readiness(self.ws, "story_001")
+            self.assertFalse(ready)
+            self.assertIn(expected[name], reason)
+            if path.suffix == ".png":
+                path.write_bytes(data)
+            elif path.suffix == ".mp4":
+                path.write_bytes(b"test")
+            else:
+                path.write_text(data, encoding="utf8")
+
+    def test_refused_step_is_not_reel_ready(self):
+        story = stories.load_story(self.ws, "story_001")
+        story["b1"] = {"state": "refused"}
+        stories.save_story(self.ws, "story_001", story)
+        ready, reason = jobs.reel_readiness(self.ws, "story_001")
+        self.assertFalse(ready)
+        self.assertIn("B1", reason)
+
     def test_feed(self):
-        job = jobs.prepare(self.root, self.ws, "story_001", "travel", "feed", "x", 2400, False)
-        jobs.save(self.db, job)
-        self.assertEqual(jobs.list_jobs(self.db)[0]["state"], "draft")
         with self.assertRaises(ValueError):
-            jobs.approve(self.db, self.root, job, 1200)
+            jobs.prepare(self.root, self.ws, "story_001", "travel", "feed", "x", 2400, False)
 
     @patch("studio_jobs.validate_source")
     def test_claim(self, validate):
@@ -504,18 +529,10 @@ def harness(params,profile):
                 json={"id": "23_22", "from": {"id": "23"}, "permalink_url": "https://example.org/22"},
             )
 
-        photo = self.video.parent / "image.png"
-        photo.write_bytes(b"picture")
-        for kind in ("feed", "photo"):
-            job = jobs.prepare(self.root, self.ws, "story_001", "travel", kind, "content", 3000, False)
-            jobs.check(self.root, job)
-            result = studio_graph.publish(job, lambda doc: None, httpx.MockTransport(send))
-            self.assertTrue(result["verified"])
-        self.assertIn("/v99.0/23/feed", requests)
-        self.assertIn("/v99.0/23/photos", requests)
-        photo.write_bytes(b"changed")
         with self.assertRaises(ValueError):
-            jobs.check(self.root, job)
+            jobs.prepare(self.root, self.ws, "story_001", "travel", "photo", "content", 3000, False)
+        self.assertEqual(requests, [])
+        jobs.check(self.root, self.job)
 
     @patch.dict("os.environ", FB_GRAPH_VERSION="v99.0", FB_PAGE_TOKEN_23="mock")
     def test_page_token_mismatch_never_submits(self):

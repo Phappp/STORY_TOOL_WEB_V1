@@ -320,10 +320,20 @@ def story_option_of(raw, options) -> str | None:
 
 
 def page_create(c):
+    # Manual generation may create a story too. Let it finish writing before handing it off.
+    created = []
+    try:
+        _create_form(c, created)
+    finally:
+        for root, sid in created:
+            grid.UTILITIES.enroll(root, [sid])
+
+
+def _create_form(c, created):
     root = stories.current()
     presets = db.list_presets(c)
     save, run = ui.heading("CREATE STORY", "Tạo story",
-                           "Bắt đầu từ input, đi qua từng bước AI và nhìn thấy output ngay trong cùng một workspace.", actions=2)
+                           "Lưu story mới để đưa vào hàng đợi tự động.", actions=2)
     save_input = save.button("Lưu input", disabled=not presets or not root, use_container_width=True)
     run_all = run.button("Chạy pipeline", type="primary", disabled=not presets or not root, use_container_width=True,
                          help="Chạy B1 rồi B2 và B3 song song. Bỏ qua các bước đã xong.")
@@ -459,11 +469,14 @@ def page_create(c):
             st.error("Nhập nội dung trước.")
             st.stop()
         wroot = require_root()
+        new_story = not story_id
         if not story_id:
             story_id = stories.create_story(wroot, topic=input_text.strip().splitlines()[0][:60], preset_id=preset_id, input_text=input_text)["id"]
         else:
             stories.save_input(wroot, story_id, input_text)  # preset chung KHÔNG ghi lại vào story.json
         sync_staged_refs(wroot, story_id)
+        if new_story:
+            created.append((wroot, story_id))
         st.session_state["select_story"] = story_option(story_id, stories.post_view(wroot, story_id)["topic"])
         return stories.post_view(wroot, story_id)
 
@@ -1357,8 +1370,10 @@ def page_config(c):
 # Trước (P28a) 2 URL hardcoded trong grid.py; nay anh quản lý ở đây, lưu DATA/news_sites.json.
 def page_website():
     import news_sites as ns
+    if studio_ui.local_server():
+        _blogbio_settings()
     sites = ns.load()
-    adding = ui.catalog_header("Website targets", "Mục tiêu đăng bài từ News", "Thêm site", "site")
+    adding = ui.catalog_header("Chromium", "Đăng qua trình duyệt", "Thêm site", "site")
     if adding:
         with st.form("news_site_add", clear_on_submit=True):
             n1, n2 = st.columns(2)
@@ -1387,11 +1402,50 @@ def page_website():
                     st.rerun()
 
 
+def _blogbio_settings():
+    import blogbio_sites as bs
+    profiles = bs.catalog()
+    with st.container(border=True):
+        ui.settings_card("BlogBio API", "Đăng trực tiếp sau B4 · Chọn website trong Stories → B5", f"{len(profiles)} website")
+        if profiles:
+            selected = st.selectbox("Website BlogBio", [s["value"] for s in profiles], key="bb_site")
+            profile = next(s for s in profiles if s["value"] == selected)
+            if profile["hold"]:
+                st.warning(profile["hold"])
+                if st.button("Đã kiểm tra quyền · Tiếp tục", key="bb_resume"):
+                    bs.hold(selected, profile["id"], "")
+                    grid.UTILITIES.wake.set()
+                    st.rerun()
+            else:
+                st.caption("Đã lưu token bằng tài khoản Windows. Quyền đăng được xác minh khi gửi bài.")
+        with st.expander("Thêm website hoặc thay token"):
+            with st.form("bb_add", clear_on_submit=True):
+                address = st.text_input("Website HTTPS", placeholder="https://example.blogbio.app")
+                secret = st.text_input("Token BlogBio", type="password")
+                update = st.checkbox("Thay token nếu website đã có và yêu cầu chọn lại trong B5")
+                if st.form_submit_button("Lưu token"):
+                    try:
+                        if not secret.strip():
+                            st.error("Chưa nhập token.")
+                        elif bs.save_many([(address,secret.strip())], replace=update):
+                            st.rerun()
+                        else:
+                            st.warning("Website đã có token.")
+                    except (ValueError, TypeError, OSError):
+                        st.error("Không lưu được. Kiểm tra tên miền, token và quyền ghi.")
+        if profiles:
+            with st.expander("Gỡ website BlogBio"):
+                if st.checkbox(f"Gỡ token của {selected}",key="bb_remove_"+profile["id"]):
+                    if st.button("Gỡ khỏi StoryTool",key="bb_delete"):
+                        bs.remove(selected,profile["id"])
+                        st.rerun()
+
+
 # ---------- page: Grid ----------
 
 def page_grid(c):
     schedule, new = ui.heading("STORY GRID", "Stories",
-                      "Theo dõi tiến độ và xử lý story theo lô.", actions=2)
+                      "Nhập link hoặc lưu nội dung để bắt đầu.", actions=2)
     ui.nav_button(schedule, "Lịch đăng", "calendar", "sst-schedule")
     ui.nav_button(new, "Tạo story", "create", "sst-new", True)
     grid.render(ga.build_ctx(c, require_root()))
@@ -1403,6 +1457,7 @@ NAV = {"Tạo bài": page_create, "Grid": page_grid, "Cấu hình": page_config}
 def _run_app():
     if studio_ui.local_server():
         studio_ui.start_calendar(studio_ui.calendar_path(), studio_data.manager())
+        grid.UTILITIES.start()
     view = ui.sidebar_nav()
     ui.render_topline(view)
     if MIGRATED:

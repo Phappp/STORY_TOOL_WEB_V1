@@ -132,6 +132,19 @@
   .newsbtnwrap { position:relative; display:inline-flex; }
   .newsbtnwrap[hidden] { display:none; }
   .newsbtnwrap .npulse { position:absolute; left:-2px; bottom:-2px; }
+  #newsbtn { width:auto; display:inline-flex; align-items:center; gap:5px; padding:0 8px; font-weight:650; }
+  #newsbtn.auto, #b5toggle.enable { background:var(--accent); color:#17120e; }
+  .b5panel { display:grid; gap:8px; padding:12px; background:var(--field); border:1px solid var(--border);
+    border-radius:10px; overflow-wrap:anywhere; line-height:1.5; }
+  .b5panel strong { color:var(--accent); font-size:12px; }
+  .news-method { display:flex; gap:3px; border-radius:9px; border:1px solid var(--border); padding:3px; background:var(--field); }
+  .news-method .b { flex:1; font-size:11px; background:none; border-color:transparent; color:var(--muted); height:29px; }
+  .news-method .b[aria-pressed=true] { background:var(--running); color:var(--accent); opacity:1; }
+  .newscol .method-note { display:block; font-size:11px; color:var(--muted); line-height:1.45; overflow-wrap:anywhere; }
+  .newscol .method-note.good { color:var(--done-t); }
+  .newscol.left select.prov { width:100%; max-width:none; min-height:32px; }
+  .b5panel button.b { width:100%; height:32px; }
+  .modal.newsmodal .newscol.left > * { flex-shrink:0; }
   .newsfilters { display:flex; gap:4px; flex-wrap:wrap; }
   .nchip { font-size:10.5px; padding:2px 8px; border-radius:999px; background:var(--btn);
     color:var(--muted); border:1px solid var(--border); cursor:pointer; }
@@ -295,6 +308,9 @@
   .mcard { display:flex; flex-direction:column; min-width:0; min-height:0; max-height:100%;
     border:1px solid var(--border); border-radius:10px; background:var(--panel); }
   .mcard.wide { grid-column:1 / -1; }
+  .mbody.mcards.utility-cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); align-content:start; }
+  .utility-cards .wide .chd { padding:10px 12px; }
+  .utility-cards .wide .chd .b { padding:0 12px; height:30px; }
   .mcard .chd { display:flex; gap:5px; align-items:center; padding:5px 7px; background:var(--header);
     border-bottom:1px solid var(--border); border-radius:10px 10px 0 0; }
   .mcard .chd .t { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
@@ -516,7 +532,7 @@
   #queuerun:not(:disabled) { color:#17120e; background:var(--accent); }
   .modal:is(.newsmodal,.dupmodal) .mhead { padding:12px 14px; gap:10px; }
   .modal:is(.newsmodal,.dupmodal) .mid { margin-right:auto; font-size:14px; }
-  .modal.newsmodal .newscol.left { flex:0 0 32%; }
+  .modal.newsmodal .newscol.left { flex:0 0 35%; min-width:210px; }
   .newscol select { width:100%; min-width:0; }
   .newscol .newsfilters { position:sticky; top:0; z-index:1; background:var(--bg); padding-bottom:6px; }
   .newscol .nitem { flex-shrink:0; }
@@ -586,6 +602,23 @@
   .dropzone.hot { background:#1d3450; border-style:solid; filter:brightness(1.15); }
   .selcount { color:var(--queued-t); font-weight:700; }
   .wrap { border-radius:14px; background:linear-gradient(145deg,#ffffff09,#ffffff03); box-shadow:none; }
+  .pipeline { flex:none; padding:13px 14px; border-bottom:1px solid var(--border); background:linear-gradient(105deg,#172224,#171c21 65%); }
+  .pipeline.off { background:var(--header); }
+  .pipehead { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .pipehead strong { display:flex; align-items:center; gap:8px; font-size:13px; }
+  .pipehead strong:before { content:""; width:7px; height:7px; border-radius:50%; background:var(--done-t); box-shadow:0 0 0 3px var(--done); }
+  .off .pipehead strong:before { background:var(--muted); box-shadow:none; }
+  .pipehead .pipenote { flex:1 1 180px; font-size:11px; color:var(--text-2); }
+  .pipehead .b { font-size:11px; padding:0 10px; border-radius:8px; height:28px; }
+  .pipesteps { margin-top:10px; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; }
+  .pipestep { display:flex; align-items:center; justify-content:center; gap:6px; min-width:0; background:#ffffff04; color:var(--text-2); border:1px solid var(--border); padding:7px 3px; font:600 11px system-ui; border-radius:8px; }
+  .pipestep b { color:var(--muted); font-size:10px; }
+  .pipestep.live { background:var(--done); border-color:var(--done-b); color:var(--done-t); }
+  .pipestep.need { color:var(--accent); background:var(--running); border-color:var(--running-b); }
+  .pipestep.need b,.pipestep.live b { color:inherit; }
+  button.pipestep { cursor:pointer; }
+  button.pipestep:hover { border-color:var(--accent); }
+  @media(max-width:650px) { .pipesteps { grid-template-columns:repeat(3,minmax(0,1fr)); } }
   .quickbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:12px; border-bottom:1px solid var(--border); }
   .quickbar button { border-radius:8px; border:1px solid transparent; background:transparent; color:var(--muted); font:650 11px system-ui; padding:8px 10px; cursor:pointer; }
   .quickbar button:hover { background:#ffffff09; color:var(--text); }
@@ -606,7 +639,9 @@
   .wrap.summary colgroup, .wrap.summary .grip, .wrap.summary :is(td,th):is(.link,.dup,.img) { display:none; }
   .wrap.summary :is(td,th).q { width:46px; text-overflow:clip; }
   .wrap.summary :is(td,th).id { width:120px; }
-  .wrap.summary :is(td,th).steps { width:198px; }
+  .wrap.summary :is(td,th).steps { width:234px; }
+  td.steps button.sq { width:32px; position:relative; }
+  td.steps .sq-dot { position:absolute; top:2px; right:1px; }
   .wrap.summary :is(td,th).status { width:94px; }
   .wrap.summary :is(td,th).act { width:110px; }
   .wrap.summary tbody td { height:68px; }
@@ -640,7 +675,7 @@ const SET_FRAME_HEIGHT = "streamlit:setFrameHeight";
 
 const STATE_LABEL = { pending: "chưa chạy", queued: "đợi", done: "xong", running: "đang chạy", error: "lỗi", missing: "mất file", stale: "treo" };
 const STEP_TITLE = { b0: "B0 trích từ link", b1: "B1 caption", b2: "B2 ảnh", b3: "B3 SEO", b4: "B4 video" };
-const GRID_STEPS = ["b0", "b1", "b2", "b3", "b4"];
+const GRID_STEPS = ["b0", "b1", "b2", "b3", "b4", "b5"];
 // P21h: bỏ const LEGEND cùng dòng hint — ý nghĩa từng ô giờ nằm ở thẻ hover của chính ô đó (P13b),
 // còn bảng chẩn đoán native vẫn ghi chú giải bằng chữ của nó (LEGEND trong grid.py).
 // Cột kéo giãn được: rộng mặc định, lưu theo workspace trong localStorage
@@ -649,7 +684,7 @@ const COLS = [
   { key: "id", label: "story", w: 92, min: 64 },
   { key: "src", label: "nguồn", w: 210, min: 80 },
   // 5 viên pill 32px + kẽ 3px mỗi viên + đệm ô 8+8 = 191px; min chặn để prefs cũ (156) không cắt chữ B4
-  { key: "steps", label: "B0 B1 B2 B3 B4", w: 198, min: 192, align: "c" },
+  { key: "steps", label: "B0 B1 B2 B3 B4 B5", w: 234, min: 228, align: "c" },
   { key: "img", label: "ảnh", w: 48, min: 40, align: "c" },
   { key: "status", label: "status", w: 66, min: 50, align: "c" },
   // P52: cột "trùng" — % giống nhất với MỘT bài khác (caption B1). Trước lần quét đầu hiện "—".
@@ -741,7 +776,8 @@ function setFrameHeight() {
   // grid đang mở rộng bị nhấp nháy theo từng tick làm mới.
   if (pinFrame()) LAST_H = 0;  // vừa đổi trạng thái ghim -> chiều cao cũ không còn đúng
   if (expandedMode()) { LAST_H = 0; return; }  // đang ghim: CSS inset:0 quyết định, khỏi xin chiều cao
-  const h = (modalRef() || IO_OPEN) ? Math.min(Math.max(outerHeight(), 360), 4000)
+  const h = NEWS_OPEN ? Math.min(Math.max(outerHeight() - 260, 440), 720)
+    : (modalRef() || IO_OPEN) ? Math.min(Math.max(outerHeight(), 360), 4000)
     : Math.min(Math.max(document.documentElement.scrollHeight, 120), 640);
   if (Math.abs(h - LAST_H) < 4) return;  // legacy FX97: nhảy < 4 px coi như không đổi, khỏi co giãn iframe
   LAST_H = h;
@@ -752,6 +788,15 @@ function eventId() {
   return String(Date.now()) + "-" + Math.random().toString(36).slice(2);
 }
 function send(event) {
+  if (event.source === "b5_config" || event.source.startsWith("webpub_")) {
+    event.workspace = MODEL.workspace;
+    event.method = NEWS_METHOD;
+    if (NEWS_METHOD === "blogbio") event.site_id = NEWS_PROFILE;
+  }
+  if (event.source === "run_all" || event.source === "batch_run") {
+    event.workspace = MODEL.workspace;
+    event.b5_version = b5Config().version || "";
+  }
   sendMessage(SET_COMPONENT_VALUE, { value: Object.assign({ event_id: eventId() }, event) });
   markSent();  // Streamlit sẽ rerun ngay; khóa nút để không bấm đôi trong lúc chờ
   setTimeout(unmarkSent, 3000);
@@ -882,9 +927,9 @@ function rows() { return Array.isArray(MODEL.rows) ? MODEL.rows : []; }
 // Đặt trong window rows()→lsGet để harness node (P24a) chích mã thật vẫn chạy được.
 const GRID_FILTER_OPTIONS = [
   ["all",          "Tất cả",           "Hiện mọi bài (trạng thái mặc định)."],
-  ["done",         "Hoàn tất",         "Hoàn tất cả bốn bước, gồm cả bài đã đăng."],
-  ["done_posted",  "Xong · Posted",    "B1+B2+B3+B4 đủ (xanh lá) VÀ status = posted (đã đăng báo)."],
-  ["done_draft",   "Xong · Draft",     "B1+B2+B3+B4 đủ (xanh lá) VÀ status chưa posted (draft/chưa đăng)."],
+  ["done",         "Hoàn tất Reel",    "Đủ B1+B2+B3+B4 để đóng gói và AutoPost Facebook Reel."],
+  ["done_posted",  "Xong · Posted",    "Đủ B1+B2+B3+B4 và đã có trạng thái đăng."],
+  ["done_draft",   "Xong · Draft",     "Đủ B1+B2+B3+B4 nhưng chưa đăng Facebook."],
   ["running",      "Đang chạy",        "Ít nhất một B đang chạy (ô xanh dương nhấp nháy)."],
   ["waiting",      "Chờ chạy",         "B1-B4 chưa sẵn sàng, không lỗi, không đang chạy — còn việc để ⚡/▶ làm tiếp."],
   ["error",        "Lỗi",             "Ít nhất một B lỗi (đỏ) — gồm treo >15p, mất file."],
@@ -904,7 +949,8 @@ function _gridFilterSave(key) {
   try { if (typeof localStorage !== "undefined") localStorage.setItem(FILTER_KEY, key); } catch (_) {}
 }
 function _stateDone4(row) {
-  // "Xong" = đủ cả 4 B (theo lựa chọn của user, P35a: kể cả B4 video).
+  // "Hoàn tất Reel" = server đã xác nhận đủ gói B1-B4 cho AutoPost Facebook.
+  if (typeof row.fb_ready === "boolean") return row.fb_ready;
   // refused (vàng) không tính "done" — ô B1/B3 đang từ chối nên phải ▶ lại.
   const st = row.states || {};
   if (st.b1 !== "done") return false;
@@ -914,15 +960,20 @@ function _stateDone4(row) {
 }
 function filterPredicate(row, filter = GRID_FILTER) {
   const st = row.states || {};
-  const bad = (["error","stale","missing"].some(k => st.b1===k || st.b2===k || st.b3===k));
-  const run = (st.b1==="running" || st.b2==="running" || st.b3==="running");
+  const pub = (row.web_publish || {}).state;
+  const run = (st.b1==="running" || st.b2==="running" || st.b3==="running")
+    || Object.values(row.flow || {}).includes("running") || pub === "saving";
+  const bad = (["error","stale","missing","refused"].some(k => st.b1===k || st.b2===k || st.b3===k))
+    || pub === "error" || pub === "needs_review" || (!run && !!row.auto_review)
+    || (row.auto_step === "b0" && ["error","stale"].includes(row.b0));
+  const done = !bad && !run && !row.auto_step && _stateDone4(row);
   switch (filter) {
-    case "done":         return _stateDone4(row);
+    case "done":         return done;
     case "all":          return true;
-    case "done_posted":  return _stateDone4(row) && String(row.status || "") === "posted";
-    case "done_draft":   return _stateDone4(row) && String(row.status || "") !== "posted";
+    case "done_posted":  return done && String(row.status || "") === "posted";
+    case "done_draft":   return done && String(row.status || "") !== "posted";
     case "running":      return run;
-    case "waiting":      return !bad && !run && !_stateDone4(row);
+    case "waiting":      return !bad && !run && !done;
     case "error":        return bad;
     case "queued":       return row.queued === true;
     default:
@@ -1329,6 +1380,18 @@ function stepsCell(row) {
   const td = el("td", "steps");
   const b4rec = row.b4rec || {};
   GRID_STEPS.forEach(step => {
+    if (step === "b5") {
+      const status = newsStatus(row);
+      const flow = (row.flow || {}).b5;
+      const state = ({done:"done", saving:"running", review:"refused", fail:"error"})[status.cls]
+        || (flow === "running" ? "running" : flow ? "queued" : "pending");
+      const label = flow === "waiting" ? "Chờ đăng" : !row.queued && !status.hasLink
+        ? "Thêm bài vào hàng đợi để đăng" : status.txt;
+      const b5 = button("B5", ["B5 · Đăng báo", label, status.reason, row.link].filter(Boolean).join("\n"),
+        () => openNews(row.id), "sq " + state);
+      td.appendChild(b5);
+      return;
+    }
     const state = stateOf(row, step);
     const detail = String((row.detail || {})[step] || "");
     const flow = flowNote(row, step);
@@ -2749,6 +2812,7 @@ function repaint() {
            dup: {}, dup_best: MODEL.dup_best, dup_meta: MODEL.dup_meta,  // P52: báo cáo đã nằm trong DUP, không nạp lại
            video_modal_max: MODEL.video_modal_max, video_play_max: MODEL.video_play_max,
            video_chunk: MODEL.video_chunk,
+           audio: MODEL.audio, news: MODEL.news, news_job: MODEL.news_job, news_rows: MODEL.news_rows,
            spaces: MODEL.spaces, other_ws: MODEL.other_ws,  // P44b/P43a: giữ danh sách workspace khi vẽ lại cục bộ
            video_types: MODEL.video_types }, true);
 }
@@ -2905,7 +2969,13 @@ function imgCell(row) {
 
 function statusCell(row) {
   const td = el("td", "status");
-  td.appendChild(el("span", row.status === "posted" ? "badge posted" : "badge", row.status || "draft"));
+  const posted = row.status === "posted";
+  const label = posted ? "Đã đăng FB" : filterPredicate(row, "running") ? "Đang chạy"
+    : filterPredicate(row, "error") ? "Cần xem lại" : row.auto_step ? "Chờ " + row.auto_step.toUpperCase()
+    : filterPredicate(row, "done") ? "Hoàn tất" : "Bản nháp";
+  const badge = el("span", posted || label === "Hoàn tất" ? "badge posted" : "badge", label);
+  if (row.auto_review) badge.title = "Kiểm tra " + row.auto_step.toUpperCase() + " trước khi thử lại";
+  td.appendChild(badge);
   td.appendChild(el("small", "summary-only", row.updated || ""));
   return td;
 }
@@ -2981,9 +3051,12 @@ function cellSig(row, key) {
     case "q": return (row.queued ? "1" : "0") + String(row.queue_pos || "");
     case "id": return String(row.topic || "");
     case "src": return JSON.stringify([row.source, row.caption, row.topic]);
-    case "steps": return JSON.stringify([row.b0, row.b4, row.states, row.detail, row.b0meta, row.b4meta, row.flow, row.hint, row.b4rec]);
+    case "steps": return JSON.stringify([row.b0, row.b4, row.states, row.detail, row.b0meta, row.b4meta, row.flow, row.hint, row.b4rec,
+      row.fb_ready, row.fb_ready_reason,
+      row.link, row.queued, row.web_publish, row.b0refs, b0FallbackOn(), newsItemOf(row.id).state]);
     case "img": return String(row.image || "");
-    case "status": return JSON.stringify([row.status, row.updated]);
+    case "status": return JSON.stringify([row.status, row.updated, row.auto_step, row.auto_review,
+      row.states, row.flow, row.b0, row.fb_ready, row.web_publish]);
     case "dup": {
       const meta = MODEL.dup_meta || {};
       const best = (MODEL.dup_best || {})[String(row.id)];
@@ -3241,7 +3314,7 @@ function ioImportCard() {
       body.push(bSkip);
       body.push(bAll);
     } else {
-      const go = button((st.again ? "✓ Đã tạo " : "➕ Tạo ") + kept + " bài mới" + (cap ? " (B0 chỉ tải ảnh)" : " + trích B0"),
+      const go = button((st.again ? "Đã tạo " : "Tạo ") + kept + " story" + (autoTools() && !st.again ? " · Tự động" : ""),
         !kept ? "Không có dòng hợp lệ nào — link Facebook ở cột A, hoặc {url, text, media} đúng dạng lưới Export."
           : st.again ? "File này vừa import lần trước rồi — bấm lại là nhân đôi bài."
           : dups ? "Tạo đủ " + kept + " folder kể " + dups + " dòng nghi trùng (mỗi bài một việc, bộ rảnh tới đâu chạy tới đó)."
@@ -3262,7 +3335,7 @@ function ioImportCard() {
   } else if (st.kind === "commit") {
     state = st.again ? "error" : "done";
     body.push(ioNote((st.again ? "⚠ " : "✓ ") + String(st.line || ""), st.again ? "bad" : "ok"));
-    if (!st.again && Number(st.made || 0))
+    if (!st.again && Number(st.made || 0) && !st.automatic)
       body.push(ioNote("⏳ " + st.made + " bài đã vào luồng nền trích B0 — ô B0 xanh lá khi từng bài xong."));
   } else {
     body.push(ioNote("Chưa có gì để import. Chọn file ở ô trên, hoặc dán chữ vào ô dưới."
@@ -3285,7 +3358,7 @@ function ioImportCard() {
         + "máy chủ Facebook, còn đây chỉ so chữ), và bài đã xóa nằm trong .trash KHÔNG được đếm là bài "
         + "đã có — dán lại link của bài đã xóa thì lưới im lặng tạo bài mới.",
       "Bấm “➕ Tạo N bài mới” là tạo thật N folder + hẹn B0 — chưa bấm thì chưa có gì thay đổi.",
-      "Import xong mà bài vẫn thiếu caption (link riêng tư) → dùng thẻ “🔁 B0 còn thiếu” bên dưới."] });
+      "B0 tự thử lại với nguồn chưa đọc được khi bật tự động trong Tiện ích."] });
 }
 
 // Hai chiều của cùng một việc nên dựng theo bảng: format — label — giải thích nút — giải thích file.
@@ -3597,88 +3670,76 @@ function ioPreviewSample(ex) {
     : text;
 }
 
+function autoTools() {
+  const u = ioModel().utilities;
+  return u && u.available && u.enabled ? u : null;
+}
+
+function ioAutoCard() {
+  const u = ioModel().utilities || {};
+  const on = !!autoTools();
+  const toggle = button(on ? "Tắt tự động" : "Bật tự động", "Áp dụng cho workspace này", b => {
+    b.disabled = true;
+    IO_B0 = {}; IO_SCAN = {}; IO_REF = {};
+    send({ source: "auto_tools", on: !on, workspace:MODEL.workspace });
+  });
+  toggle.disabled = !u.available;
+  const note = !u.available ? "Chế độ tự động chỉ chạy trên máy chủ cục bộ."
+    : !on ? "Bạn có thể chạy riêng từng tiện ích bên dưới."
+    : u.paused ? "Hàng đợi đang tạm dừng. Tiện ích sẽ tiếp tục khi hàng đợi chạy lại."
+    : u.error ? "Chưa đọc được một số tệp. Tool sẽ tự kiểm tra lại."
+    : u.total == null ? "Đang kiểm tra workspace…"
+    : u.total ? "Theo dõi " + u.total + " story trong workspace đang mở. Bạn có thể đóng bảng này."
+              : "Chưa có story. Tiện ích sẽ tự chạy khi có bài mới.";
+  return card({ title: on ? "Tự động xử lý · Đang bật" : "Tự động xử lý · Đã tắt",
+    wide: true, actions: [toggle], body: [ioNote(note, on && u.error ? "bad" : "")],
+    help: ["Kiểm tra thay đổi " + (u.interval ? "mỗi " + u.interval + " giây" : "theo định kỳ") + " khi máy chủ đang chạy.",
+           "Story mới tự vào hàng đợi B0–B5. B1–B3 dùng provider đã chọn. B5 chỉ đăng khi đã xác nhận website.",
+           "Tắt tự động sẽ dừng giao việc mới. Lượt đang chạy được phép hoàn tất."] });
+}
+
 function ioB0Card() {
-  const st = IO_B0 || {};
-  const told = st.count != null;
-  const n = told ? Number(st.count || 0) : Number(ioModel().b0_todo || 0);
+  const u = autoTools();
+  const n = Number(ioModel().b0_todo || 0);
   const body = [];
-  if (st.error) body.push(ioNote("⚠ " + st.error, "bad"));
-  else if (told) body.push(ioNote((n ? "⏳ " : "✓ ") + String(st.line || ""), n ? "" : "ok"));
-  else body.push(ioNote(n ? "Còn " + n + " bài có link nguồn mà B0 chưa ra caption."
-    : "Không bài nào chờ trích B0 — mọi bài có link nguồn đều đã có caption."));
-  const b = button("▶ Trích B0 cho " + n + " bài",
-    n ? "Giao luồng nền đọc lại link nguồn từng bài để lấy caption + ảnh — số bài lấy từ folder tại lúc bấm, "
-        + "mỗi bài một việc nên không tải cả loạt cùng lúc; chữ anh sửa tay trong input.txt không bị đè"
-      : "Không bài nào thiếu caption — B0 không có việc gì để làm",
-    bb => { bb.disabled = true; send({ source: "b0_retry" }); });
-  b.disabled = n === 0;
-  body.push(b);
-  return card({ title: "🔁 B0 còn thiếu", state: st.error ? "error" : (told && n) ? "running" : n ? "queued" : "done",
-    body: body,
-    help: ["B0 = caption + ảnh trích từ link ở cột Nguồn — bước này KHÔNG gọi AI, chỉ đọc trang công khai.",
-      "Nút này giao cho luồng nền MỌI bài còn thiếu caption trong workspace, không phụ bộ lọc đang bật.",
-      "Dùng khi: import CSV mà bài riêng tư không trích được, hoặc bạn xóa input.txt của bài nào đó.",
-      "Chữ bạn gõ tay trong input.txt đã được đánh dấu “thủ công” thì B0 không ghi đè.",
-      "Tiến trình hiện ở ô B0 từng hàng và ở dòng log dưới lưới."] });
-}
-
-// P23c: quét sha1 cho ảnh thiếu url — chống trùng ảnh (`near`) chỉ chạy được khi ref.json có link.
-// Nút đặt ở đây vì đây là việc của TOÀN WORKSPACE, không phải của một bài.
-function ioScanCard() {
-  const st = IO_SCAN || {};
-  const told = st.matched != null || !!st.error;
-  const matched = Number(st.matched || 0);
-  const unmatched = Number(st.unmatched || 0);
-  const body = [];
-  if (st.error) body.push(ioNote("⚠ " + st.error, "bad"));
-  else if (told) body.push(ioNote((matched ? "✓ " : "· ") + String(st.line || ""), matched ? "ok" : ""));
-  else body.push(ioNote("Chưa quét lần nào — bấm nút dưới để lưới thử ghép mỗi ảnh `refs/ref_*` "
-    + "KHÔNG có link trong `ref.json` với MỘT ảnh y hệt từng byte ở bài khác."));
-  const b = button("🧹 Quét link cho ảnh thiếu",
-    "Duyệt từng bài trong workspace: ảnh nào `ref.json` để trống url thì tính sha1, đối chiếu "
-      + "sha1 các ảnh ĐÃ CÓ url ở bài khác — trùng thì ghi link vào `ref.json` của bài đó. "
-      + "KHÔNG sửa file ảnh, KHÔNG tải lại từ FB, KHÔNG đổi mục nào đã có url.",
-    bb => { bb.disabled = true; send({ source: "ref_url_scan" }); });
-  body.push(b);
-  if (st.sample && st.sample.length) {
-    body.push(ioNote("Gắn được: " + st.sample.slice(0, 6).map(x => x.sid + "/" + x.file).join(" · ")
-      + (st.sample.length > 6 ? " …" : "")));
+  if (u) {
+    body.push(ioNote(u.pending ? u.pending + " bài đang xử lý hoặc chờ thử lại."
+      : "Tự lấy caption và ảnh từ link Facebook. Giữ nguyên nội dung sửa tay."));
+    if (u.failed) body.push(ioNote(u.failed + " bài chưa lấy được dữ liệu. Kiểm tra link nguồn.", "bad"));
+  } else {
+    const retry = button("Trích B0 cho " + n + " bài", "Thử lại các bài chưa đủ dữ liệu B0",
+      b => { b.disabled = true; send({ source: "b0_retry" }); });
+    retry.disabled = !n;
+    body.push(ioNote(IO_B0.error || IO_B0.line || "Trích caption và ảnh từ nguồn Facebook."), retry);
   }
-  return card({ title: "🧹 Ảnh thiếu link", state: st.error ? "error" : told ? (matched ? "done" : "pending") : "pending",
-    body: body,
-    help: ["Luật `near` ở chống trùng (P23a) chỉ chạy khi ảnh có `url` gốc trong `refs/ref.json`.",
-      "Anh chép tay file ảnh vào `refs/` hoặc B0 cũ để trống url → bài đó nằm ngoài vùng so sánh, "
-        + "nên khi import KHÔNG báo trùng ảnh dù cùng một tấm.",
-      "Nút này quét TOÀN workspace, một lượt — không phụ bộ lọc đang bật.",
-      "Match theo sha1 của bytes: phải là ảnh y hệt từng byte. Ảnh resize/re-encode sẽ KHÔNG khớp, "
-        + "đó là có ý — ghép nhầm link còn tai hại hơn bỏ sót.",
-      "Chỉ entry đang trống mới được ghi; entry đã có url giữ nguyên. Xóa bài khác không có url thì "
-        + "lượt sau vẫn còn cơ hội."]});
+  return card({ title: "B0 · Trích nguồn", state: u ? u.failed ? "error" : u.pending ? "queued"
+    : u.total != null ? "done" : "" : n ? "queued" : "done", body,
+    help: ["Tối đa 3 lượt tự động cho mỗi nguồn trong phiên. Nếu lỗi, thử lại sau 1 phút và 5 phút.",
+           "Bài đã trích xong không bị tải lại chỉ vì nguồn không có ảnh."] });
 }
 
-// P33a: quét nội dung từ chối AI trong caption.txt / seo.md — chỉ đọc file, không gọi AI.
-// Nút đặt ở đây vì đây là việc của TOÀN WORKSPACE, không phải của một bài.
+function ioScanCard() {
+  const u = autoTools();
+  const st = u || IO_SCAN;
+  const body = [ioNote(st.error && !u ? st.error : st.matched == null ? "Đối chiếu ảnh giống hệt nhau để bổ sung link."
+    : "Đã gắn " + st.matched + " link · " + st.unmatched + " ảnh chưa có bản trùng.")];
+  if (!u) body.push(button("Quét link ảnh", "Tìm ảnh trùng trong workspace",
+    b => { b.disabled = true; send({ source: "ref_url_scan" }); }));
+  return card({ title: "Ảnh thiếu link", state: st.matched == null ? "" : st.unmatched ? "queued" : "done",
+    body, help: ["Chỉ bổ sung link khi hai tệp giống hệt nhau. Không thay link đã có.",
+                 "Ảnh chưa khớp sẽ được kiểm tra lại khi có dữ liệu ảnh mới."] });
+}
+
 function ioRefusalCard() {
-  const st = IO_REF || {};
-  const told = st.refused != null || !!st.error;
-  const refused = Number(st.refused || 0);
-  const body = [];
-  if (st.error) body.push(ioNote("⚠ " + st.error, "bad"));
-  else if (told) body.push(ioNote((refused ? "✗ " : "✓ ") + String(st.line || ""), refused ? "bad" : "ok"));
-  else body.push(ioNote("Chưa quét lần nào — bấm nút dưới để lưới đọc caption.txt / seo.md của mọi bài "
-    + "và đổi ô xanh lá sang VÀNG (refused) khi nội dung là lời từ chối AI."));
-  const b = button("🔍 Quét từ chối AI (B1/B3)",
-    "Đi từng bài trong workspace: đọc file caption.txt (B1) và seo.md (B3), "
-      + "nếu nội dung khớp mẫu từ chối thì ghi state = refused (ô vàng). "
-      + "KHÔNG gọi AI, KHÔNG sửa nội dung file — chỉ đổi màu. Muốn chạy lại thật thì mở bài bấm ▶.",
-    bb => { bb.disabled = true; send({ source: "refusal_scan" }); });
-  body.push(b);
-  return card({ title: "🔍 Quét từ chối AI", state: st.error ? "error" : told ? (refused ? "pending" : "done") : "pending",
-    body: body,
-    help: ["Ô B1/B3 xanh lá nhưng AI trả về 'Tôi không thể viết…' → màu xanh lá sai (vì có file, có chữ).",
-      "Nút này đọc file trên đĩa bằng regex (không tốn lượt gọi AI) và đổi state thành 'refused' (vàng).",
-      "Sau quét: ô chuyển vàng → mở bài bấm ▶ để chạy lại B1/B3 thật.",
-      "Không đổi nội dung file: caption.txt / seo.md giữ nguyên, chỉ đổi màu trên lưới."]});
+  const u = autoTools();
+  const st = u || IO_REF;
+  const count = u ? u.refused : (st.total ?? st.refused);
+  const body = [ioNote(st.error && !u ? st.error : st.refused == null ? "Kiểm tra caption B1 và bài SEO B3."
+    : count + " phản hồi từ chối được đánh dấu trong B1 và B3.")];
+  if (!u) body.push(button("Quét từ chối AI", "Kiểm tra caption và SEO",
+    b => { b.disabled = true; send({ source: "refusal_scan" }); }));
+  return card({ title: "Phản hồi từ chối AI", state: st.refused == null ? "" : count ? "queued" : "done",
+    body, help: ["Chỉ đánh dấu để xem lại. Nội dung được giữ nguyên và không phát sinh lượt gọi AI."] });
 }
 
 // Phase-G: tab bar cho modal IO — 3 tab Import / Export / Tiện ích
@@ -3686,7 +3747,7 @@ function ioTabBar() {
   const tabs = [
     ["import", "📥 Import"],
     ["export", "📤 Export"],
-    ["tools",  "🔧 Tiện ích"],
+    ["tools",  "Tiện ích"],
   ];
   const wrap = el("div", "mtabs");
   tabs.forEach(([id, label]) => {
@@ -3742,11 +3803,8 @@ function ioNode() {
     body.appendChild(left);
     body.appendChild(ioPreviewCard());
   } else {
-    // tools: 3 card nằm ngang, không cần preview
-    body = el("div", "mbody mcards");
-    body.style.flexDirection = "row";
-    body.style.flexWrap = "wrap";
-    body.style.alignItems = "flex-start";
+    body = el("div", "mbody mcards utility-cards");
+    body.appendChild(ioAutoCard());
     body.appendChild(ioB0Card());
     body.appendChild(ioScanCard());
     body.appendChild(ioRefusalCard());
@@ -3827,7 +3885,7 @@ function ioSig() {
     (IO_REF || {}).refused, (IO_REF || {}).error ? 1 : 0,
     // P41h: TAB đang chọn. Thiếu nó thì bấm tab chỉ đổi biến IO_TAB rồi repaint() thấy chữ ký
     // y nguyên nên syncIo() bỏ qua — phải đóng modal mở lại (IO_OPEN đổi -> chữ ký đổi) mới thấy tab mới.
-    IO_TAB]);
+    IO_TAB === "tools" ? ioModel().utilities : null, IO_TAB]);
 }
 
 function syncIo() {
@@ -4109,7 +4167,7 @@ function queueIds() {
 let NEWS_OPEN = false;
 let NEWS_TARGET_IDS = [];  // story đã chọn cho lượt đăng — giữ qua saving/done để preview không biến mất
 const NEWS_RESULTS = {};  // giữ chỗ cho response cũ — không còn dùng để vẽ state (state đọc từ story.json)
-let NEWS_SITE = "";       // chọn site sống qua mọi lần repaint 2s
+let NEWS_SITE = "", NEWS_METHOD = "browser", NEWS_PROFILE = "";
 let NEWS_FILTER = "all";  // chip lọc ở cột phải
 let NEWS_SCROLL = 0;      // scroll cột phải — giữ khi modal bị dựng lại
 let NEWS_CURRENT = "";    // bài đang đăng — chỉ auto-scroll khi nó ĐỔI
@@ -4345,10 +4403,25 @@ function paintDup() {
   }
 }
 
+function b5Config() { return (MODEL.news || {}).b5 || {}; }
+function openNews(sid) {
+  NEWS_OPEN = true;
+  NEWS_FILTER = "all";
+  NEWS_METHOD = b5Config().method || ((MODEL.news.blogbio || []).length ? "blogbio" : "browser");
+  NEWS_SITE = b5Config().site || "";
+  NEWS_PROFILE = b5Config().site_id || "";
+  setFrameHeight();
+  paintNews();
+  if (sid) {
+    const item = Array.from(document.querySelectorAll(".newsitem")).find(n => n.dataset.sid === String(sid));
+    if (item) item.scrollIntoView({block:"nearest"});
+  }
+}
 function closeNews() {
   NEWS_OPEN = false; NEWS_TARGET_IDS = []; NEWS_CONFIRM_NEW = false; NEWS_CONFIRM_IDS = []; NEWS_NOTICE = "";
   NEWS_SELECTED_IDS.clear();
   paintNews();
+  setFrameHeight();
 }
 
 function newsJob() {
@@ -4356,6 +4429,7 @@ function newsJob() {
 }
 function newsBusy() { return newsJob().busy === true; }
 function newsItemOf(sid) {
+  if (newsJob().workspace && newsJob().workspace !== MODEL.workspace) return {};
   const items = newsJob().items;
   return (items && typeof items === "object" && items[String(sid)]) || {};
 }
@@ -4397,7 +4471,7 @@ function newsStatus(row) {
   }
   if (wp.state === "error") { cls = "fail"; txt = "Lỗi"; reason = wp.reason || it.error || ""; }
   if (wp.state === "saving") {
-    if (stale) { cls = "review"; txt = "Kẹt · cần đối soát";
+    if (stale) { cls = "review"; txt = "Kẹt · cần đối soát"; review = wp.method === "blogbio";
       reason = "Đã quá 5 phút không có lượt đăng nào chạy bài này — Save có thể đã xong nhưng chưa lấy được link."; }
     else if (!itemRunning) { cls = "saving"; txt = "Đang lưu…"; }
     reconcile = true;
@@ -4423,7 +4497,9 @@ function newsStatus(row) {
     cls = "processing"; txt = "Xử lý…";
     reason = "B1–B3 đang chạy — chưa đăng được";
   }
-  if (wp.state === "error" && allDone && !hasLink) retry = true;
+  if (wp.state === "error" && allDone && !hasLink) {
+    retry = wp.method === "blogbio" ? NEWS_METHOD === "blogbio" && wp.site === NEWS_SITE : NEWS_METHOD !== "blogbio";
+  }
   return {cls, txt, reason, publish, retry, review, reconcile, republish, hasLink, allDone,
           stale, anyRunning, item: it};
 }
@@ -4458,20 +4534,11 @@ function newsLoginBusy() {
   return st === "opening" || st === "open";
 }
 
-function newsEnabled() {
-  return _newsPubIds().length > 0 || newsBusy() || newsLoginBusy();
-}
-
 function newsButton() {
-  const badge = newsBadgeCount();
   const wrap = el("span", "newsbtnwrap");
-  const b = iconButton("globe", "Đăng lên website",
-    () => { NEWS_OPEN = true; paintNews(); }, "act");
+  const b = iconButton("globe", "B5 · Đăng báo", () => openNews(), "act");
   b.id = "newsbtn";
-  b.disabled = !newsEnabled();
   wrap.appendChild(b);
-  if (badge > 0) wrap.appendChild(el("span", "nbadge", badge > 99 ? "99+" : String(badge)));
-  if (newsBusy()) wrap.appendChild(el("span", "npulse"));
   return wrap;
 }
 
@@ -4479,11 +4546,14 @@ function paintNews() {
   const root = document.getElementById("root");
   if (!root) return;  // DOM chưa sẵn
   const old = root.querySelector(":scope > .overlay.newsmodal");
+  if (NEWS_OPEN && old && document.activeElement === old.querySelector("#newsSite") && !MODEL.news_response?.notice) return;
+  const oldLeft = old && old.querySelector(".newscol.left");
   const oldRight = old && old.querySelector(".newscol.right");
   if (oldRight) NEWS_SCROLL = oldRight.scrollTop;
   const fresh = newsModalNode();
   if (!fresh) { if (old) old.remove(); return; }
   if (old) old.replaceWith(fresh); else root.appendChild(fresh);
+  if (oldLeft) fresh.querySelector(".newscol.left").scrollTop = oldLeft.scrollTop;
   const right = fresh.querySelector(".newscol.right");
   if (right) {
     right.scrollTop = NEWS_SCROLL;
@@ -4509,7 +4579,6 @@ function newsFilterMatch(s) {
 function newsModalNode() {
   if (!NEWS_OPEN) return null;
   const queueRows = newsQueueRows();
-  if (!queueRows.length) { NEWS_OPEN = false; return null; }
   const ids = queueRows.map(r => String(r.id));
   if (!NEWS_TARGET_IDS.length) NEWS_TARGET_IDS = ids.slice();
   const newsResp = MODEL.news_response && typeof MODEL.news_response === "object" ? MODEL.news_response : {};
@@ -4519,7 +4588,7 @@ function newsModalNode() {
   const overlay = el("div", "overlay newsmodal");
   const modal = el("div", "modal newsmodal");
   const head = el("div", "mhead");
-  head.appendChild(el("span", "mid", "Đăng lên website"));
+  head.appendChild(el("span", "mid", "B5 · Đăng báo"));
   head.appendChild(helpChip([
     "Tiêu đề lấy từ B1, ảnh từ B2 và nội dung từ B3.",
     "Khi dừng, hệ thống hoàn tất bài hiện tại trước khi dừng hàng đợi."
@@ -4552,11 +4621,34 @@ function newsModalNode() {
 
   // ---- CỘT TRÁI: thao tác ----
   const left = el("div", "newscol left");
-  left.appendChild(el("span", "newslbl", "Website"));
   const newsPayload = MODEL.news && typeof MODEL.news === "object" ? MODEL.news : {};
-  const siteOpts = Array.isArray(newsPayload.sites) ? newsPayload.sites : [];
+  const cfg = b5Config();
+  if (cfg.site) {
+    NEWS_METHOD = cfg.method || "browser";
+    NEWS_SITE = cfg.site;
+    NEWS_PROFILE = cfg.site_id || "";
+  }
+  const api = NEWS_METHOD === "blogbio";
+  if (newsPayload.local) {
+    const methods = el("div", "news-method");
+    for (const [key,label] of [["blogbio","BlogBio API"],["browser","Chromium"]]) {
+      const b = button(label, cfg.site ? "Tắt B5 để đổi phương thức" : label, () => {
+        NEWS_METHOD = key; NEWS_SITE = ""; NEWS_PROFILE = ""; NEWS_NOTICE = "";
+        NEWS_CONFIRM_NEW = false; NEWS_SELECTED_IDS.clear(); paintNews();
+      });
+      b.disabled = !!cfg.site || newsBusy();
+      b.setAttribute("aria-pressed", String(key === NEWS_METHOD));
+      methods.appendChild(b);
+    }
+    left.appendChild(methods);
+  }
+  const siteOpts = (api ? newsPayload.blogbio : newsPayload.sites) || [];
+  left.appendChild(el("span", "newslbl", "Website · " + siteOpts.length));
   const siteSel = document.createElement("select");
+  siteSel.id = "newsSite";
+  siteSel.setAttribute("aria-label", "Website đăng blog");
   siteSel.className = "prov";
+  if (api) siteSel.add(new Option("Chọn website…", ""));
   siteOpts.forEach(function(site) {
     if (!site || typeof site !== "object") return;
     const label = site.label || site.name || String(site.value || "");
@@ -4566,16 +4658,46 @@ function newsModalNode() {
     opt.value = value;
     siteSel.appendChild(opt);
   });
-  if (!siteOpts.length) {
-    const opt = el("option", null, "usnewspv247.danhngon.pro");
-    opt.value = "https://usnewspv247.danhngon.pro";
-    siteSel.appendChild(opt);
-  }
+  if (!siteOpts.length || newsBusy() || cfg.site) siteSel.disabled = true;
   const knownSites = Array.from(siteSel.options).map(o => o.value);
   if (NEWS_SITE && knownSites.includes(NEWS_SITE)) siteSel.value = NEWS_SITE;
   else NEWS_SITE = siteSel.value;
-  siteSel.addEventListener("change", () => { NEWS_SITE = siteSel.value; });
+  siteSel.addEventListener("change", () => {
+    NEWS_SITE = siteSel.value;
+    NEWS_PROFILE = siteOpts.find(s => s.value === NEWS_SITE)?.id || "";
+    NEWS_NOTICE = ""; siteSel.blur(); paintNews();
+  });
   left.appendChild(siteSel);
+  const profile = api && siteOpts.find(s => s.id === NEWS_PROFILE && s.value === siteSel.value);
+  if (api) left.appendChild(el("span","method-note" + (profile && !profile.hold ? " good" : ""),
+    profile ? profile.hold || "Đã có token · Đăng trực tiếp" : "Quản lý token tại Cấu hình → Website."));
+  if (newsPayload.local) {
+    const panel = el("div", "b5panel");
+    const active = !!cfg.site;
+    if (active && knownSites.includes(cfg.site)) {
+      siteSel.value = cfg.site;
+      siteSel.disabled = true;
+      siteSel.title = "Tắt B5 để đổi website";
+    }
+    panel.appendChild(el("strong", null, active && cfg.automatic ? "Tự động · Bật" : "Tự động · Tắt"));
+    if (active) panel.appendChild(el("span", "newslbl", knownSites.includes(cfg.site)
+      ? cfg.site : "Website đã bị gỡ. Tắt B5 để chọn lại."));
+    panel.appendChild(el("span", "newslbl", active && !cfg.automatic
+      ? "Tắt B5 rồi bật lại để xác nhận tự đăng sau B4."
+      : api ? "Tự đăng sau B4 và lưu link vào story. Không cần mở Luna."
+      : "Story tự động sẽ đăng công khai sau khi có video B4. Đăng nhập website lần đầu trước khi bật."));
+    const toggle = button(active ? "Tắt B5" : "Bật đăng tự động", "Áp dụng cho workspace này", () => {
+      const site = active ? "" : siteSel.value;
+      if (!active && (!site || !window.confirm("Tự động đăng công khai lên " + site
+          + " sau B4 cho story mới và story tự động đang chờ của " + wsCurrentName()
+          + "? B5 cũng áp dụng khi bấm Chạy hàng đợi."))) return;
+      send({source:"b5_config", workspace:MODEL.workspace, version:cfg.version || "", site});
+    }, active ? "act" : "act enable");
+    toggle.id = "b5toggle";
+    toggle.disabled = !active && (!siteSel.value || newsBusy() || (api && (!profile || profile.hold)));
+    panel.appendChild(toggle);
+    left.appendChild(panel);
+  }
 
   // Login — mở Chromium ở thread riêng, không khóa Streamlit.
   const loginBusy = newsLoginBusy();
@@ -4583,10 +4705,10 @@ function newsModalNode() {
     "Mở Chromium để đăng nhập website (chỉ cần lần đầu hoặc khi session hết hạn)",
     function() { send({ source: "webpub_login", site: siteSel.value }); },
     "act");
-  loginBtn.disabled = loginBusy;
-  left.appendChild(loginBtn);
+  loginBtn.disabled = loginBusy || newsBusy() || !siteSel.value;
+  if (!api) left.appendChild(loginBtn);
   const loginMsg = String((job.login || {}).message || "");
-  if (loginMsg) left.appendChild(el("span", "newslbl", loginMsg));
+  if (!api && loginMsg) left.appendChild(el("span", "newslbl", loginMsg));
 
   // Nút chính: đang chạy -> Dừng; rảnh -> Đăng các bài đủ điều kiện.
   const publishableIds = counts.publish;
@@ -4605,7 +4727,7 @@ function newsModalNode() {
         NEWS_TARGET_IDS = ids.slice();
         send({ source: "webpub_start", site: siteSel.value, ids: publishableIds, headed: headedChecked() });
       }, "act");
-    pubBtn.disabled = !publishableIds.length;
+    pubBtn.disabled = !publishableIds.length || !siteSel.value || loginBusy;
     left.appendChild(pubBtn);
   }
 
@@ -4617,8 +4739,8 @@ function newsModalNode() {
   headedChk.checked = headedChecked();
   headedChk.addEventListener("change", () => { NEWS_HEADED = headedChk.checked; });
   headedWrap.appendChild(headedChk);
-  headedWrap.appendChild(el("span", null, "Hiện trình duyệt khi đăng"));
-  left.appendChild(headedWrap);
+  headedWrap.appendChild(el("span", null, "Hiện trình duyệt khi đăng thủ công"));
+  if (!api) left.appendChild(headedWrap);
 
   // P50: nói rõ ảnh nào sẽ thành Featured Image — nút bật nằm trên thanh lưới (cạnh nút mở rộng).
   left.appendChild(el("span", "newslbl imgsrc", b0FallbackOn()
@@ -4632,20 +4754,20 @@ function newsModalNode() {
       function() { send({ source: "webpub_retry", site: siteSel.value, ids: counts.retry, headed: headedChecked() }); }, "act");
     left.appendChild(rb);
   }
-  if (!newsBusy() && counts.reconcile.length) {
+  if (!api && !newsBusy() && counts.reconcile.length) {
     const cb = button("Đối soát " + counts.reconcile.length + " bài",
       "Mở Posts, tìm lại link của bài đã Save nhưng chưa lấy được URL — KHÔNG tạo bài mới",
       function() { send({ source: "webpub_reconcile", site: siteSel.value, ids: counts.reconcile, headed: headedChecked() }); }, "act");
     left.appendChild(cb);
   }
-  if (!newsBusy() && counts.reviewIds.length) {
+  if (!api && !newsBusy() && counts.reviewIds.length) {
     const nb = button("Cho đăng mới " + counts.reviewIds.length + " bài",
       "CHỈ dùng khi anh đã kiểm tra website: bài cũ có thể đã tồn tại, đăng mới sẽ tạo bài thứ hai",
       function() { NEWS_CONFIRM_NEW = true; NEWS_CONFIRM_IDS = counts.reviewIds.slice(); paintNews(); }, "act");
     left.appendChild(nb);
   }
   // P49: Đăng lại hàng loạt cho các bài ĐÃ CÓ LINK (republish) — chọn bằng checkbox ở cột phải
-  if (!newsBusy() && counts.doneIds.length) {
+  if (!api && !newsBusy() && counts.doneIds.length) {
     const repubBtn = button("Đăng lại " + counts.doneIds.length + " bài",
       "Tạo bài MỚI trên website cho TẤT CẢ bài đã có link (đã chọn hoặc toàn bộ) — link cũ lưu vào history",
       function() {
@@ -4657,7 +4779,7 @@ function newsModalNode() {
     repubBtn.id = "news_republish_bulk";
     left.appendChild(repubBtn);
   }
-  if (NEWS_CONFIRM_NEW && NEWS_CONFIRM_IDS.length) {
+  if (!api && NEWS_CONFIRM_NEW && NEWS_CONFIRM_IDS.length) {
     const confirm = el("div", "nconfirm");
     confirm.appendChild(el("span", null,
       NEWS_CONFIRM_IDS.length + " bài có thể đã đăng. Hãy kiểm tra website để tránh đăng trùng."));
@@ -4714,7 +4836,7 @@ function newsModalNode() {
     const line1 = el("div", "nrow1 newsline1");
 
     // P49: checkbox chọn để đăng lại hàng loạt (chỉ bài đã có link - republish)
-    if (s.republish) {
+    if (!api && s.republish) {
       const chk = document.createElement("input");
       chk.type = "checkbox";
       chk.className = "npubchk";
@@ -4758,7 +4880,7 @@ function newsModalNode() {
     const reason = s.reason || it.error || "";
     if (reason) box.appendChild(el("span", "nbad", String(reason).slice(0, 220)));
     else if (s.cls === "saving" && !it.state) {
-      box.appendChild(el("span", "nok", "Chờ Chromium xác nhận Save…"));
+      box.appendChild(el("span", "nok", "Đang chờ website xác nhận…"));
     } else if (s.anyRunning) {
       box.appendChild(el("span", "ioline ok", "B1–B3 đang chạy — chưa đăng được"));
     }
@@ -4777,13 +4899,13 @@ function newsModalNode() {
         send({ source: "webpub_retry", site: siteSel.value, ids: [sid], headed: headedChecked() });
       }, "nbtn"));
     }
-    if (s.reconcile && idle) {
+    if (!api && s.reconcile && idle) {
       acts.appendChild(button("Đối soát", "Tìm lại link trên Posts, không tạo bài mới", function() {
         send({ source: "webpub_reconcile", site: siteSel.value, ids: [sid], headed: headedChecked() });
       }, "nbtn"));
     }
     if (s.review && idle) {
-      acts.appendChild(button("Đăng mới", "CẢNH BÁO: có thể tạo bài trùng — modal sẽ hỏi lại", function() {
+      if (!api && row.web_publish?.method !== "blogbio") acts.appendChild(button("Đăng mới", "CẢNH BÁO: có thể tạo bài trùng — modal sẽ hỏi lại", function() {
         NEWS_CONFIRM_NEW = true; NEWS_CONFIRM_IDS = [sid]; paintNews();
       }, "nbtn"));
       const inp = document.createElement("input");
@@ -4793,14 +4915,16 @@ function newsModalNode() {
       inp.value = NEWS_DRAFT[sid] || "";
       inp.oninput = function() { NEWS_DRAFT[sid] = inp.value; };
       acts.appendChild(inp);
-      acts.appendChild(button("Lưu link", "Xác nhận link thật của bài đã Save — đánh dấu Đã đăng", function() {
+      const linkButton = button("Lưu link", "Xác nhận link thật của bài đã Save — đánh dấu Đã đăng", function() {
         const val = String(NEWS_DRAFT[sid] || inp.value || "").trim();
         if (!val) { NEWS_NOTICE = sid + ": chưa nhập link."; paintNews(); return; }
         delete NEWS_DRAFT[sid];
         send({ source: "webpub_link", id: sid, url: val, site: siteSel.value });
-      }, "nbtn"));
+      }, "nbtn");
+      linkButton.classList.add("reconcile-link");
+      acts.appendChild(linkButton);
     }
-    if (s.republish && idle) {
+    if (!api && s.republish && idle) {
       acts.appendChild(button("Đăng lại", "Tạo bài MỚI trên website — link cũ được lưu vào history", function() {
         send({ source: "webpub_republish", id: sid, site: siteSel.value, headed: headedChecked() });
       }, "nbtn"));
@@ -4808,13 +4932,21 @@ function newsModalNode() {
     if (acts.childNodes.length) box.appendChild(acts);
     right.appendChild(box);
   });
-  if (!shown) right.appendChild(el("span", "newslbl", "Không có bài nào khớp chip lọc này."));
+  if (!shown) right.appendChild(el("span", "newslbl", ids.length
+    ? "Không có bài phù hợp." : cfg.automatic ? "B5 sẽ nhận story mới khi các bước trước đã xong."
+      : "Chọn website và bật tự động để đăng story mới sau B4."));
 
   // P38a: cảnh báo khi chưa chọn site — tránh bấm đăng rỗng
   const siteSelVal = siteSel ? siteSel.value : "";
-  if (!siteSelVal) {
+  if (!siteSelVal || (cfg.site && !knownSites.includes(cfg.site)) || (api && (!profile || profile.hold))) {
     right.prepend(el("div", "newswarn",
-      "⚠ Chưa có site đăng báo — thêm trong Cấu hình ▸ Website rồi mở lại modal."));
+      profile?.hold ? "Đang tạm giữ. Kiểm tra quyền tại Cấu hình → Website."
+        : cfg.site ? "Tắt B5 và chọn lại website." : siteOpts.length ? "Chọn website để đăng bài."
+        : "Thêm website trong Cấu hình → Website để đăng báo."));
+    left.querySelectorAll("button:not(#b5toggle):not(.news-method button)").forEach(b => {
+      if (!newsBusy()) b.disabled = true;
+    });
+    right.querySelectorAll(".nitem button:not(.reconcile-link)").forEach(b => { b.disabled = true; });
   }
   body.appendChild(right);
   modal.appendChild(body);
@@ -5325,7 +5457,68 @@ function syncStats() {
   if (rc) rc.textContent = countText();
 }
 
+function updatePipeline() {
+  const box = document.getElementById("pipeline");
+  const u = ioModel().utilities || {};
+  if (!box || !u.available) return;
+  const on = !!autoTools(), live = on && !u.paused;
+  const {needs = {}, counts = {}, waiting = {}} = u.pipeline || {};
+  const cfg = b5Config();
+  const drafts = rows().filter(row => row.auto_candidate);
+  const signature = JSON.stringify([on, u.paused, u.error, u.failed, u.pipeline, cfg, drafts.map(r => [r.id,r.auto_candidate])]);
+  if (box.dataset.signature === signature) return;
+  box.dataset.signature = signature;
+  box.className = live ? "pipeline" : "pipeline off";
+  const head = el("div", "pipehead");
+  head.appendChild(el("strong", "", live ? "Tự động B0–B5" : "Đang tạm dừng"));
+  const reasons = Object.keys(waiting);
+  const missing = [...new Set(Object.values(needs))];
+  const n = Object.values(counts).reduce((sum, x) => sum + x, 0);
+  const note = !on ? "Bài mới sẽ chờ đến khi bật lại."
+    : u.paused ? "Bấm Chạy tiếp ở hàng đợi để tiếp tục."
+    : u.error ? "Lỗi đọc workspace · Sẽ tự kiểm tra lại"
+    : u.failed ? u.failed + " bài cần kiểm tra nguồn B0"
+    : reasons.length ? reasons.join(" · ")
+    : n ? n + " tác vụ đang xử lý"
+    : missing.length ? missing.join(" · ")
+    : "Sẵn sàng nhận story mới";
+  const status = el("span", "pipenote", note);
+  status.setAttribute("role", "status");
+  head.appendChild(status);
+  if (live && drafts.length) {
+    const enroll = button("Thêm " + drafts.length + " bản nháp", "Chạy các bước còn thiếu cho bản nháp cũ", () => {
+      const publish = cfg.automatic ? " B5 sẽ đăng công khai lên " + cfg.site + " sau khi có video." : "";
+      if (window.confirm("Đưa " + drafts.length + " bản nháp cũ vào luồng tự động? Các bước AI có thể tính phí." + publish))
+        send({source:"pipeline_drafts", workspace:MODEL.workspace, version:cfg.version || "",
+          drafts:Object.fromEntries(drafts.map(r => [r.id,r.auto_candidate]))});
+    });
+    enroll.id = "pipeDrafts";
+    head.appendChild(enroll);
+  }
+  const toggle = button(on ? "Tạm dừng" : "Tiếp tục", "Áp dụng cho workspace này. Bước đang chạy sẽ hoàn tất.", b => {
+    b.disabled = true;
+    send({source:"auto_tools", on:!on, workspace:MODEL.workspace});
+  });
+  toggle.id = "pipeToggle";
+  head.appendChild(toggle);
+  const steps = el("div", "pipesteps");
+  ["Nguồn","Caption","Ảnh","SEO","Video","Đăng báo"].forEach((name,i) => {
+    const key = "b" + i, count = live && counts[key], need = live && needs[key];
+    const step = el(i >= 4 ? "button" : "span", "pipestep" + (count ? " live" : need ? " need" : ""));
+    step.title = need || (i === 5 && cfg.site) || name;
+    step.append(el("b", "", key.toUpperCase()), i === 5 && need ? "Website" : name);
+    if (count) step.append(" · " + count);
+    if (i >= 4) {
+      step.type = "button";
+      step.addEventListener("click", () => i === 5 ? openNews() : send({source:"pipeline_audio"}));
+    }
+    steps.appendChild(step);
+  });
+  box.replaceChildren(head, steps);
+}
+
 function updateBar() {
+  updatePipeline();
   const dup = document.getElementById("dupbtn");
   if (dup && dup.dataset.scan !== String(dupMeta().at || "")) dup.parentElement.replaceWith(dupButton());
   const q = document.getElementById("queuerun");
@@ -5377,12 +5570,17 @@ function updateBar() {
   // P50: nút ảnh B0 cũng đổi ở cả hai nhánh vẽ
   const b0b = document.getElementById("b0fallbackbtn");
   if (b0b) paintB0Fallback(b0b);
-  // P41c: nút News chỉ tắt khi hàng đợi trống VÀ không có lượt đăng/login nào đang chạy
   const nb = document.getElementById("newsbtn");
   if (nb) {
-    nb.disabled = !newsEnabled();
-    nb.title = nb.disabled ? "Hàng đợi trống" : "Đăng lên website";
+    const target = b5Config().automatic && b5Config().site;
+    nb.classList.toggle("auto", !!target);
+    nb.replaceChildren(iconNode("globe"), target ? "B5 Auto" : "B5");
+    nb.title = target ? "B5 · Tự đăng lên " + target : "B5 · Đăng báo";
     nb.setAttribute("aria-label", nb.title);
+    nb.parentNode.querySelectorAll(".nbadge,.npulse").forEach(n => n.remove());
+    const badge = newsBadgeCount();
+    if (badge) nb.parentNode.appendChild(el("span", "nbadge", badge > 99 ? "99+" : String(badge)));
+    if (newsBusy()) nb.parentNode.appendChild(el("span", "npulse"));
   }
   // P43a: workspace khác vừa bắt đầu/kết thúc -> nút hiện/ẩn ngay ở nhánh vá từng ô
   syncOtherWs();
@@ -5470,6 +5668,8 @@ function render(args, force) {
   };
   if (MODEL.workspace !== wasWorkspace) { REFRESH_PENDING = null; SHOWN = PAGE_ROWS; }  // đổi workspace: không có cú bấm nào đang chờ nữa, cửa sổ vẽ về 20
   if (MODEL.workspace !== wasWorkspace) {
+    NEWS_OPEN = false; NEWS_SITE = ""; NEWS_NOTICE = ""; NEWS_SELECTED_IDS.clear();
+    NEWS_CONFIRM_NEW = false; NEWS_CONFIRM_IDS = []; NEWS_TARGET_IDS = [];
     // P52: báo cáo trùng lặp là chuyện của workspace CŨ — bỏ hẳn, khỏi hiện % của bài không có ở đây.
     DUP = null; DUP_OPEN = false; DUP_FOCUS = ""; DUP_SCROLL = 0; DUP_PAIRS_OPEN.clear();
   }
@@ -5522,6 +5722,9 @@ function render(args, force) {
   function barSep() { return el("span", "bar-sep"); }
   bar.appendChild(wsSwitchButton());  // P44b: đổi workspace ngay trong lưới (đứng đầu: đang mở cái gì)
   bar.appendChild(barSep());
+  const pipeline = el("div");
+  pipeline.id = "pipeline";
+  wrap.appendChild(pipeline);
   wrap.appendChild(quickBar());
   bar.appendChild(filterButton());  // P35a: lọc trạng thái cạnh ô tìm (P41h: hiện lại — chỉ ẩn selectbox ngoài grid)
   bar.appendChild(dupButton());  // P52: quét trùng lặp caption B1 — bấm mới chạy, cạnh nút lọc
@@ -5559,7 +5762,10 @@ function render(args, force) {
   wrap.appendChild(bar);
 
   if (!rows().length) {
-    wrap.appendChild(el("div", "empty", "Chưa có story. Tạo mới hoặc nhập từ file."));
+    const empty = el("div", "empty", "Chưa có story. Tạo mới hoặc nhập từ file.");
+    const add = button("Nhập link hoặc file", "Mở bảng nhập story", () => { IO_TAB = "import"; openIo(); }, "act enable");
+    empty.appendChild(add);
+    wrap.appendChild(empty);
   } else if (!full.length) {
     const fopt = GRID_FILTER_OPTIONS.find(o => o[0] === GRID_FILTER);
     const filtPart = GRID_FILTER === "all" ? ""

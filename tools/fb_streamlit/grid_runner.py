@@ -32,6 +32,7 @@ ALL_STEPS = ("b1", "b2", "b3")
 B0_SLOT = "B0 (trích link)"
 # P25c: ghép video B4 (ffmpeg) cũng không phải bước AI — một chỗ chung, bài ghép nối tiếp như B0.
 MERGE_SLOT = "B4 (ghép video)"
+NEWS_SLOT = "B5 (đăng báo)"
 TICK = 1.0  # nhịp thử lại khi còn việc nhưng chưa bộ nào rảnh
 
 _GA = None  # grid_actions nạp MỘT lần rồi giữ tham chiếu, xem actions()
@@ -67,6 +68,8 @@ def free_provider(root: Path, sid: str, step: str, busy: set[str]) -> tuple[str,
         return ("" if B0_SLOT in busy else B0_SLOT), ""
     if step == "b4":
         return ("" if MERGE_SLOT in busy else MERGE_SLOT), ""
+    if step == "b5":
+        return ("" if NEWS_SLOT in busy else NEWS_SLOT), ""
     return actions().free_provider(root, sid, step, busy)
 
 
@@ -85,6 +88,8 @@ class Job:
     counted: bool = False  # batch: nhãn kèm số bài, rút bài là số phải đổi theo
     # P25c: sid -> lý do KHÔNG ghép B4 ("" = ghép được). job_for quyết một lần cho cả loạt.
     b4: dict[str, str] = field(default_factory=dict)
+    b5: dict = field(default_factory=dict)  # server-issued tickets for this run only
+    auto_run: float | None = None
 
     @property
     def label(self) -> str:
@@ -127,7 +132,8 @@ def tasks_for(job: Job) -> list[Task]:
         if not chained:
             tasks += [Task(sid=sid, step=step, job=job) for step in job.steps]
             continue
-        keep = [step for step in ALL_STEPS if step not in steps.skipped_done(job.root, sid)]
+        done = steps.skipped_done(job.root, sid)
+        keep = [step for step in ALL_STEPS if step not in done]
         if "b1" in keep:
             tasks.append(Task(sid=sid, step="b1", job=job, chained=True))
             tasks += [Task(sid=sid, step=step, job=job, dep="b1", chained=True) for step in keep if step != "b1"]
@@ -137,6 +143,9 @@ def tasks_for(job: Job) -> list[Task]:
             # dep "b3" chỉ là cái mốc: B2/B3 xong lệch nhau, nên `_finish` nhả B4 khi bài hết
             # việc AI (xem _finish). Cả ba B đã xanh lá thì không có gì để chờ -> chạy ngay.
             tasks.append(Task(sid=sid, step="b4", job=job, dep="b3" if keep else "", chained=True))
+        if sid in job.b5:
+            wait = bool(keep) or job.b4.get(sid) == ""
+            tasks.append(Task(sid=sid, step="b5", job=job, dep="pipeline" if wait else "", chained=True))
     return tasks
 
 
@@ -450,6 +459,13 @@ class Runner:
                        # mà B2 đã khóa thì chỉ chuỗi mới được bỏ qua (P17c).
                        "chained": task.chained})
         try:
+            if task.step == "b5":
+                event = {"source": "b5_publish", "id": task.sid, "ticket": task.job.b5[task.sid]}
+            if task.step == "b0" and task.job.event.get("auto_sources"):
+                event["auto_source"] = task.job.event["auto_sources"][task.sid]
+            if task.job.auto_run:
+                event["auto_run"] = (task.job.auto_run, task.step)
+                event["chained"] = True
             lines = self.executor(event, task.job.root) or []
         except Exception as exc:  # thread nền không được chết âm thầm
             lines = [f"{task.label}: luồng nền dừng vì lỗi — {type(exc).__name__}: {exc}"]
@@ -494,11 +510,16 @@ class Runner:
         # đã xanh lá từ trước nên không có việc nào để "xong sau nó". Nhả B4 khi bài này không
         # còn việc AI nào đang chờ/chạy: nhả sớm là ffmpeg chạy trước khi ảnh B2 được ghi.
         others = [t for t in self._ready + self._hold + list(self._slots.values())
-                  if same(t) and t.step != "b4"]
+                  if same(t) and t.step not in ("b4", "b5")]
         if not others:
             moved = [t for t in self._hold if same(t) and t.step == "b4"]
             self._hold = [t for t in self._hold if t not in moved]
             self._ready += moved
+            if not moved and not any(same(t) and t.step == "b4"
+                                     for t in self._ready + list(self._slots.values())):
+                publish = [t for t in self._hold if same(t) and t.step == "b5"]
+                self._hold = [t for t in self._hold if t not in publish]
+                self._ready += publish
         live = {t.sid for t in self._ready + self._hold} | {t.sid for t in self._slots.values()}
         self._jobs = [j for j in self._jobs if any(i in live for i in j.ids)]
         key = (ws, task.sid)
@@ -556,6 +577,8 @@ def job_for(event: dict, root: Path) -> tuple[list[Job], list[str]]:
     sid = str(event.get("id") or "")
     step = str(event.get("step") or "")
     if source == "run_step":
+        if step == "b5":
+            return [], ["B5 chỉ tự đăng khi chạy bài trong hàng đợi."]
         return [Job(event=event, root=root, ids=[sid], steps=[step],
                     name=f"{sid} · {_step_name(step)}")], []
     if source == "run_all":

@@ -117,9 +117,30 @@ def verify(port):
         expect(main.get_by_role("button", name="Lập lịch cho Trang")).to_have_count(0)
         nav("stories")
         frame = p.frame_locator("iframe[title*='fb_story_grid']")
+        frame.locator("button.transfer").click()
+        frame.get_by_text("Tiện ích", exact=True).click()
+        expect(frame.get_by_text("Tự động xử lý · Đang bật", exact=True)).to_be_visible()
+        expect(frame.locator(".utility-cards")).to_contain_text("Theo dõi 1 story", timeout=12000)
+        frame.get_by_role("button", name="Tắt tự động").click()
+        expect(frame.get_by_role("button", name="Quét link ảnh")).to_be_visible()
+        frame.get_by_role("button", name="Bật tự động").click()
+        expect(frame.get_by_role("button", name="Tắt tự động")).to_be_visible()
+        frame.locator(".overlay.io .act").last.click()
+        expect(frame.locator(".overlay.io")).to_have_count(0)
         expect(frame.locator("#queuerun")).to_be_disabled()
         expect(frame.locator("#queuemarkposted")).to_be_disabled()
         expect(frame.locator("#queueerr")).to_be_disabled()
+        frame.locator("#newsbtn").click()
+        expect(frame.locator(".newsmodal select")).to_have_value("https://news.invalid")
+        p.once("dialog", lambda dialog: dialog.accept())
+        frame.locator("#b5toggle").click()
+        expect(frame.locator("#b5toggle")).to_have_text("Tắt B5", timeout=10000)
+        frame.locator(".newsmodal .mhead button[data-icon=cross]").click()
+        expect(frame.locator("#newsbtn")).to_have_text("B5 Auto")
+        frame.locator("td.steps").get_by_text("B5", exact=True).first.click()
+        frame.locator("#b5toggle").click()
+        expect(frame.locator("#b5toggle")).to_have_text("Bật đăng tự động")
+        frame.locator(".newsmodal .mhead button[data-icon=cross]").click()
         frame.locator('button[title="Thêm vào cuối hàng đợi"]').first.click()
         expect(frame.locator("#queuerun")).to_have_text("Chạy 1")
         expect(frame.locator("#queuerun")).to_be_enabled()
@@ -129,12 +150,11 @@ def verify(port):
         expect(frame.locator("#queuemarkposted")).to_be_disabled()
         frame.locator("[title*='Thao tác khác']").first.click()
         frame.get_by_text("Lập lịch Facebook").first.click()
-        p.get_by_text("Chữ", exact=True).last.click()
         expect(p.locator("[role=dialog] textarea").first).to_have_value("First caption")
         p.locator("[role=dialog] textarea").first.fill("Approved draft")
         click("Xem trước")
         expect(p.locator("[role=dialog]")).to_contain_text("Approved draft")
-        expect(p.get_by_role("button", name="Xác nhận lịch")).to_be_disabled()
+        expect(p.get_by_role("button", name="Xác nhận lịch")).to_be_enabled()
         click("Lưu nháp")
         expect(p.locator("[data-testid=stExpander]").first).to_contain_text("Nháp")
         p.reload()
@@ -193,13 +213,26 @@ def main():
         os.environ["FB_TOOL_HOME"] = str(root / "app")
         os.environ["FBPM_ROOT"] = str(root / "manager")
         import stories
+        import news_sites
+
+        news_sites.save([{"label": "Test", "url": "https://news.invalid"}])
 
         ws = stories.set_current(stories.validate_root(root / "workspace"))
         story = stories.create_story(ws, topic="Test")
+        stories.update_story(
+            ws,
+            story["id"],
+            source="https://www.facebook.com/example/posts/42",
+            b0={"state": "pending", "pending": {"caption": "Offline auto B0"}},
+        )
         stories.save_step_text(ws, story["id"], "b1", "First caption")
+        stories.save_step_text(ws, story["id"], "b3", "First SEO article")
         manager = root / "manager"
         import io
 
+        image = root / "fixture.png"
+        image.write_bytes(b"fixture image")
+        stories.save_image(ws, story["id"], image, method="fixture")
         stories.save_video(ws, story["id"], io.BytesIO(b"fixture"))
         for name, obj in [
             (
@@ -289,6 +322,14 @@ if __name__=="__main__":
                 except OSError:
                     time.sleep(0.2)
             verify(port)
+            deadline = time.time() + 20
+            while time.time() < deadline:
+                current = stories.load_story(ws, story["id"])
+                if stories.input_text(ws, story["id"]) == "Offline auto B0" and current["b0"]["state"] == stories.DONE:
+                    break
+                time.sleep(0.25)
+            assert stories.input_text(ws, story["id"]) == "Offline auto B0"
+            assert stories.load_story(ws, story["id"])["b0"]["state"] == stories.DONE
             assert stories.step_text(ws, story["id"], "b1") == "First caption"
             print(
                 "PASS · 19 routes, story media, draft review, batch approval, persistence, cancellation, isolated CLI"

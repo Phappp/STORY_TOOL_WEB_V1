@@ -29,6 +29,14 @@ Trong thư mục gốc StoryTool trên Windows, dùng môi trường Python đã
 - **Follow-up** chỉ xử lý Reel StoryTool đã xác minh. Chạy thử không ghi nhận số liệu hay bình luận. **Đăng lại** xếp theo lượt xem, kiểm tra ngưỡng, độ mới số liệu, thời gian nghỉ và số lần đăng lại. Chỉ chọn bản gốc trên chính Trang đã đăng.
 - **Đồng bộ** hỗ trợ đối soát, cấu hình Telegram và gửi thông báo. **Bảo trì** có sao lưu, đóng gói và thao tác Git trên FBPageManager. Các thao tác gửi, cập nhật và chạy nền cần xác nhận riêng. Chỉ dùng máy chủ loopback tin cậy.
 
+## Đăng BlogBio trực tiếp trong B5
+
+1. Trong **Cấu hình → Website**, quản lý tên miền và token BlogBio. StoryTool lưu token bằng DPAPI của tài khoản Windows hiện tại trong `DATA/blogbio_profiles.json`. Khi chuyển máy hoặc đổi tài khoản Windows, hãy nhập lại token. Giữ riêng file ZIP gốc nếu có vì dữ liệu gốc có thể chứa token rõ.
+2. Vào **Stories → B5 → BlogBio API**, chọn website rồi **Bật đăng tự động** và xác nhận đích đăng công khai. Thiết lập chỉ áp dụng cho workspace đang mở. Tắt B5 trước khi đổi website hoặc chuyển sang Chromium. Khi thay token cần chọn và xác nhận lại website.
+3. Luồng tự động nhận story mới. Để chạy bản nháp cũ, dùng **Thêm bản nháp**. B1 cung cấp tiêu đề, B2 cung cấp ảnh bìa, B3 chuyển thành HTML. B4 cần có video cho luồng tự động. B5 gửi ảnh và nội dung trực tiếp cho BlogBio, lưu ID và liên kết trả về. Video B4 dành cho Reel. Bật B5 không bật đăng Facebook.
+4. Nếu B1 dài hơn 200 ký tự, hệ thống ưu tiên tiêu đề H1 của B3, sau đó lấy dòng đầu B1 khi không có H1. Giữ ảnh bìa trong giới hạn 10 MiB và 25 triệu điểm ảnh. Khi thiếu cấu hình, kiểm tra thanh tiến độ phía trên lưới.
+5. Nếu website trả 401, 403, 429 hoặc yêu cầu xác minh Cloudflare, hệ thống tạm giữ website đó. Kiểm tra quyền hoặc hạn mức trong **Cấu hình → Website** rồi tiếp tục. Với bài đã báo lỗi, chọn đúng website và bấm **Thử lại**. Nếu mất phản hồi sau khi gửi, đối chiếu đường dẫn trong trang quản trị và dùng **Lưu link** cho bài đã đăng để tránh tạo bản trùng.
+
 ## Kiểm thử cô lập
 
 ```powershell
