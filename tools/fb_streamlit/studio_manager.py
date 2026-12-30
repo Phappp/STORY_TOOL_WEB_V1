@@ -77,8 +77,14 @@ def confirm(label, args, effect, slug, post, targets, payload):
                     args[1], root, calendar_path(), slug or "", targets[0]["fb_uid"] if slug else ""
                 )
             else:
+                if args[0] == "scan":
+                    before = data.snapshot(root, posts=False)
                 output = data.run(root, args, payload=payload)
-        st.session_state.studio_result = (label, output)
+        if args[0] == "scan":
+            report = data.scan_report(before, data.snapshot(root, posts=False))
+            st.session_state.scan_result = (report, output)
+        else:
+            st.session_state.studio_result = (label, output)
         st.rerun()
     except (ValueError, OSError, subprocess.TimeoutExpired) as e:
         st.error(
@@ -97,91 +103,425 @@ def action(label, args, effect, slug=None, post=None, *, disabled=False, payload
         confirm(label, args, effect, slug, post, targets, payload)
 
 
-def accounts(s):
-    ui.page_header("FACEBOOK", "Tài khoản", "Hồ sơ trình duyệt và trạng thái xác minh")
-    counts = Counter(p["fb_uid"] for p in s.pages.values())
-    rows(
-        [
-            (
-                a["fb_name"] or str(uid),
-                f"{a['browser'] or 'Chrome'} · {counts[uid]} Trang · {a['scanned_at'] or ''}",
-                "Cần xác minh" if a["checkpoint"] else "Đã kết nối",
-                "red" if a["checkpoint"] else "green",
-            )
-            for uid, a in s.accounts.items()
-        ]
+def ix_scan(s):
+    root = data.manager()
+    left, right = st.columns(2)
+    with left:
+        refresh = st.button(
+            "Quét hồ sơ ixBrowser",
+            icon=":material/refresh:",
+            help="Chỉ đọc tên và ID từ Local API, không mở Facebook.",
+            disabled=not local_server(),
+        )
+    with right:
+        action(
+            "Quét tất cả tài khoản",
+            ["scan", "--ixbrowser"],
+            "Mở lần lượt các hồ sơ ixBrowser đủ điều kiện để cập nhật tài khoản và Fanpage. "
+            "Tài khoản đã gắn GPMLogin cần liên kết riêng.",
+        )
+    key = f"ix_profiles_{root}"
+    if refresh:
+        st.session_state.pop(key, None)
+        try:
+            with st.spinner("Đang đọc hồ sơ ixBrowser…"):
+                profiles = json.loads(data.run(root, ["ix-profiles"], timeout=30))
+            st.session_state[key] = {str(p["id"]): p["name"] for p in profiles}
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError, TypeError):
+            st.error("Không đọc được danh sách hồ sơ. Kiểm tra Local API của ixBrowser.")
+        except ValueError as exc:
+            st.error(str(exc))
+
+    profiles = st.session_state.get(key)
+    if profiles is None:
+        profiles = {
+            str(a["ixbrowser_id"]): a.get("ixbrowser_name") or a.get("profile_name") or ""
+            for a in s.accounts.values()
+            if a.get("ixbrowser_id")
+        }
+        label = "Hồ sơ ixBrowser"
+    else:
+        label = f"Hồ sơ ixBrowser · {len(profiles)} hồ sơ"
+    choices = {f"#{pid} · {name}": pid for pid, name in profiles.items()}
+    selected = st.selectbox(
+        label,
+        list(choices),
+        index=None,
+        placeholder="Chọn hồ sơ hoặc nhập tên / ID",
+        accept_new_options=True,
     )
-    with st.expander("Quét và liên kết hồ sơ"):
-        browser = st.radio("Trình duyệt", ["GPMLogin", "ixBrowser", "Chrome"], horizontal=True)
-        gpm = browser == "GPMLogin"
-        profile = st.text_input("Tên hoặc ID hồ sơ").strip()
-        args = ["scan"] + (["--gpm"] if gpm else ["--ixbrowser"] if browser == "ixBrowser" else [])
+    profile = choices.get(selected, selected or "").strip()
+    invalid = not profile or profile.startswith("-")
+    left, right = st.columns(2)
+    with left:
+        action(
+            "Quét hồ sơ này",
+            ["scan", "--ixbrowser", "--profile", profile],
+            "Mở hồ sơ ixBrowser đã chọn để quét tài khoản Facebook và các Fanpage quản lý.",
+            disabled=invalid,
+        )
+    with right:
+        action(
+            "Kiểm tra kết nối",
+            ["ix-check", "--profile", profile, "--facebook"],
+            "Thử tải Facebook trong hồ sơ ixBrowser rồi đóng lại. Không cập nhật tài khoản hay Trang.",
+            disabled=invalid,
+        )
+    return profile
+
+
+def browser_controls(s):
+    browser = st.radio("Trình duyệt", ["ixBrowser", "GPMLogin", "Chrome"], horizontal=True)
+    if browser == "ixBrowser":
+        profile = ix_scan(s)
+    else:
+        profile = st.text_input("Tên hoặc ID hồ sơ", key=f"profile_{browser}").strip()
+        args = ["scan", "--gpm"] if browser == "GPMLogin" else ["scan"]
         if profile:
             args += ["--profile", profile]
-        action(
-            "Quét Chrome và GPM",
-            ["scan", "--all"],
-            "Quét tất cả hồ sơ Chrome và GPM, giữ hồ sơ ixBrowser.",
-        )
-        action(
-            "Quét tài khoản",
-            args,
-            "Mở trình duyệt và cập nhật hồ sơ, Trang và phạm vi. Cấu hình có thể loại hồ sơ cũ.",
-            disabled=profile.startswith("-"),
-        )
-        if browser != "Chrome":
+        left, right = st.columns(2)
+        with left:
             action(
-                "Kiểm tra hồ sơ",
-                ["gpm-check" if gpm else "ix-check"]
-                + (["--profile", profile] if profile and not gpm else []),
-                "Kết nối dịch vụ hồ sơ trên máy."
-                if gpm or not profile
-                else "Mở hồ sơ ixBrowser để thử CDP rồi đóng.",
+                "Quét tài khoản",
+                args,
+                "Cập nhật tài khoản và Fanpage. Quét toàn bộ GPM có thể loại hồ sơ cũ.",
                 disabled=profile.startswith("-"),
             )
-            if gpm:
+        with right:
+            action(
+                "Quét Chrome và GPM",
+                ["scan", "--all"],
+                "Quét toàn bộ Chrome và GPM, có thể loại hồ sơ cũ. Giữ hồ sơ ixBrowser.",
+            )
+        if browser == "GPMLogin":
+            left, right = st.columns(2)
+            with left:
+                action("Kiểm tra hồ sơ", ["gpm-check"], "Đối chiếu tài khoản với hồ sơ GPM.")
+            with right:
                 action(
                     "Cập nhật ID GPM",
                     ["gpm-check", "--apply"],
                     "Cập nhật profiles.json và thông tin Trang.",
                 )
-            if s.accounts:
-                uid = st.selectbox(
-                    "Tài khoản",
-                    list(s.accounts),
-                    format_func=lambda k: s.accounts[k]["fb_name"] or str(k),
+    if browser != "Chrome" and s.accounts:
+        with st.expander("Liên kết tài khoản đã có"):
+            uid = st.selectbox(
+                "Tài khoản",
+                list(s.accounts),
+                format_func=lambda k: f"{s.accounts[k]['fb_name'] or 'Facebook'} · UID {k}",
+            )
+            action(
+                "Liên kết hồ sơ",
+                ["ix-link" if browser == "ixBrowser" else "gpm-link", str(uid), profile],
+                f"Chuyển tài khoản này và các Trang liên quan sang hồ sơ {browser} đã chọn.",
+                disabled=not profile or profile.startswith("-"),
+            )
+
+
+def scan_result(s):
+    result = st.session_state.pop("scan_result", None)
+    if not result:
+        return
+    report, warnings = result
+    added = report["added"]
+    updated = report["updated"]
+    st.subheader("Kết quả quét")
+    metric(
+        [
+            ("Thêm mới", len(added), "Tài khoản"),
+            ("Cập nhật", len(updated), "Tài khoản"),
+            ("Fanpage", len(report["pages"]), "Đang hoạt động"),
+            ("Đã lưu", len(s.accounts), "Tổng tài khoản"),
+        ]
+    )
+    if report["removed"]:
+        st.warning(f"Đã gỡ {report['removed']} tài khoản cũ theo cấu hình quét.")
+    if not added and not updated:
+        st.info("Không có tài khoản mới hoặc thay đổi được ghi nhận.")
+    if warnings:
+        with st.expander(f"Cảnh báo khi quét · {len(warnings.splitlines())}"):
+            st.text(warnings)
+    if report["pages"]:
+        with st.expander("Fanpage của các tài khoản vừa quét"):
+            items = []
+            for slug in report["pages"]:
+                page = s.pages.get(slug)
+                if page:
+                    uid = page["fb_uid"]
+                    name = s.accounts.get(uid, {}).get("fb_name") or str(uid)
+                    items.append((page["name"], name, "Hoạt động", "green"))
+            with st.container(height=260, border=False):
+                rows(items)
+
+
+@st.dialog("Xóa tài khoản đã lưu")
+def remove_dialog(uid, name, browser, count, version):
+    st.text(f"{name} · {browser} · UID {uid}")
+    st.warning(
+        f"Gỡ tài khoản khỏi danh sách đã lưu và ngừng sử dụng {count} Fanpage liên quan. "
+        "Hồ sơ trình duyệt, tài khoản Facebook và lịch sử bài đăng vẫn được giữ."
+    )
+    st.caption("Quét lại hồ sơ có thể thêm tài khoản này trở lại.")
+    confirm_removal("remove-account", str(uid), {"version": version})
+
+
+@st.dialog("Gỡ Fanpage khỏi danh sách đang dùng")
+def remove_page_dialog(page, owner, version):
+    st.text(f"{page['name']} · {page.get('page_id') or page['slug']}")
+    st.caption(f"Tài khoản quản lý · {owner}")
+    st.warning(
+        "Tool sẽ ngừng đăng lên Trang này. Fanpage trên Facebook, tài khoản quản lý, "
+        "các Trang khác và lịch sử bài đăng vẫn được giữ nguyên."
+    )
+    st.caption("Trang chuyển sang Đã ngừng. Quét lại hồ sơ có thể kích hoạt lại Trang.")
+    confirm_removal(
+        "remove-fanpage",
+        page["slug"],
+        {"version": version, "owner": page["fb_uid"], "page_id": page.get("page_id")},
+    )
+
+
+def confirm_removal(cmd, key, payload):
+    single_page = cmd == "remove-fanpage"
+    cancel, submit = st.columns(2)
+    if cancel.button("Hủy", width="stretch"):
+        st.rerun()
+    if not submit.button(
+        "Xác nhận gỡ" if single_page else "Xác nhận xóa",
+        type="primary",
+        width="stretch",
+        disabled=not local_server(),
+    ):
+        return
+    lock = action_lock()
+    if not lock.acquire(blocking=False):
+        st.warning("Đang có lệnh chạy. Vui lòng chờ.")
+        return
+    try:
+        data.run(
+            data.manager(),
+            [cmd, key],
+            payload={**payload, "calendar": str(calendar_path())},
+        )
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    except (OSError, subprocess.TimeoutExpired):
+        st.error("Không nhận được kết quả. Kiểm tra lại danh sách.")
+        return
+    finally:
+        read_manager.clear()
+        lock.release()
+    message = (
+        "Đã gỡ Fanpage khỏi danh sách đang dùng."
+        if single_page
+        else "Đã xóa tài khoản khỏi danh sách đã lưu."
+    )
+    st.toast(message, icon=":material/check_circle:")
+    st.rerun()
+
+
+def accounts(s):
+    ui.page_header("FACEBOOK", "Tài khoản", "Quét hồ sơ, tài khoản Facebook và Fanpage")
+    scan_result(s)
+    with st.container(border=True):
+        browser_controls(s)
+    counts = Counter(p["fb_uid"] for p in s.pages.values() if p["active"])
+    browsers = {"ixbrowser": "ixBrowser", "gpm": "GPMLogin", "chrome": "Chrome"}
+    st.subheader(f"Tài khoản đã lưu · {len(s.accounts)}")
+    if not s.accounts:
+        return st.caption("Chưa lưu tài khoản nào.")
+    recent = sorted(s.accounts.items(), key=lambda item: item[1]["scanned_at"] or "", reverse=True)
+    with st.container(key="saved_accounts", gap=None):
+        for uid, a in recent:
+            name = a["fb_name"] or str(uid)
+            browser = browsers.get(a["browser"], a["browser"] or "Chrome")
+            detail = f"{browser} · {counts[uid]} Trang · UID {uid}"
+            if a["scanned_at"]:
+                detail += " · " + a["scanned_at"]
+            info, remove = st.columns([12, 1], vertical_alignment="center")
+            with info:
+                rows(
+                    [
+                        (
+                            name,
+                            detail,
+                            "Cần xác minh" if a["checkpoint"] else "Đã kết nối",
+                            "red" if a["checkpoint"] else "green",
+                        )
+                    ]
                 )
-                action(
-                    "Liên kết hồ sơ",
-                    ["gpm-link" if gpm else "ix-link", str(uid), profile],
-                    "Đổi hồ sơ dùng cho tài khoản này.",
-                    disabled=not profile or profile.startswith("-"),
-                )
+            if remove.button(
+                "",
+                icon=":material/delete:",
+                key=f"remove_account_{uid}",
+                help=f"Xóa tài khoản đã lưu · {name}",
+                disabled=not local_server(),
+            ):
+                root = data.manager()
+                version = data.account_version(root)
+                fresh = data.snapshot(root, posts=False)
+                if fresh.accounts.get(uid) != a:
+                    read_manager.clear()
+                    st.rerun()
+                count = sum(p["fb_uid"] == uid and p["active"] for p in fresh.pages.values())
+                remove_dialog(uid, name, browser, count, version)
+
+
+@st.dialog("Xóa Fanpage hàng loạt")
+def remove_pages_dialog(selected, pages, version):
+    st.subheader(f"{len(selected)} Fanpage đã ngừng")
+    st.warning(
+        "Các Trang được chọn sẽ biến khỏi danh sách sử dụng của tool. "
+        "Dữ liệu Trang và lịch sử bài đăng được chuyển vào .trash để có thể khôi phục."
+    )
+    with st.expander("Xem danh sách Trang", expanded=len(selected) <= 12):
+        st.text("\n".join(f"• {pages[slug]['name']} · {slug}" for slug in selected))
+    cancel, submit = st.columns(2)
+    if cancel.button("Hủy", width="stretch"):
+        st.rerun()
+    if not submit.button("Xác nhận xóa", type="primary", width="stretch", disabled=not local_server()):
+        return
+    lock = action_lock()
+    if not lock.acquire(blocking=False):
+        st.warning("Đang có lệnh chạy. Vui lòng chờ.")
+        return
+    try:
+        root = data.manager()
+        data.run(
+            root,
+            ["remove-fanpages"],
+            payload={
+                "version": version,
+                "calendar": str(calendar_path()),
+                "slugs": selected,
+                "pages": {
+                    slug: {"fb_uid": pages[slug]["fb_uid"], "page_id": pages[slug].get("page_id")}
+                    for slug in selected
+                },
+            },
+        )
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    except (OSError, subprocess.TimeoutExpired):
+        st.error("Không nhận được kết quả. Kiểm tra lại danh sách Fanpage.")
+        return
+    finally:
+        read_manager.clear()
+        lock.release()
+    st.session_state.pop("fanpage_bulk_select", None)
+    st.toast(f"Đã xóa {len(selected)} Fanpage khỏi tool.", icon=":material/check_circle:")
+    st.rerun()
 
 
 def pages(s):
     ui.page_header("FACEBOOK", "Fanpage", "Chọn Trang đích cho story trong workspace")
-    q = normalize(st.text_input("Tìm Trang", placeholder="Tên Trang hoặc tài khoản"))
+    scan_result(s)
+    with st.expander("Quét Fanpage trên ixBrowser"):
+        ix_scan(s)
+    total = len(s.pages)
+    active = sum(p["active"] for p in s.pages.values())
+    inactive_pages = {slug: page for slug, page in s.pages.items() if not page["active"]}
+    if inactive_pages:
+        with st.expander(f"Xóa hàng loạt Fanpage đã ngừng · {len(inactive_pages)}"):
+            choose_all, clear = st.columns(2)
+            if choose_all.button(
+                f"Chọn tất cả {len(inactive_pages)}", key="fanpage_select_all", width="stretch"
+            ):
+                st.session_state["fanpage_bulk_select"] = list(inactive_pages)
+                st.rerun()
+            if clear.button("Bỏ chọn", key="fanpage_clear_selection", width="stretch"):
+                st.session_state.pop("fanpage_bulk_select", None)
+                st.rerun()
+            selected = st.multiselect(
+                "Fanpage cần xóa",
+                list(inactive_pages),
+                format_func=lambda slug: f"{inactive_pages[slug]['name']} · {slug}",
+                key="fanpage_bulk_select",
+                placeholder="Chọn một hoặc nhiều Fanpage",
+            )
+            if st.button(
+                f"Xóa {len(selected)} Fanpage đã chọn",
+                type="primary",
+                disabled=not selected or not local_server(),
+                key="remove_selected_fanpages",
+                icon=":material/delete:",
+            ):
+                root = data.manager()
+                fresh = data.snapshot(root, posts=False)
+                if any(fresh.pages.get(slug) != inactive_pages[slug] for slug in selected):
+                    read_manager.clear()
+                    st.rerun()
+                remove_pages_dialog(selected, inactive_pages, data.account_version(root))
+    options = {
+        "active": f"Đang dùng · {active}",
+        "inactive": f"Đã ngừng · {total - active}",
+        "all": f"Tất cả · {total}",
+    }
+    scope = st.radio(
+        "Danh sách Fanpage",
+        list(options),
+        format_func=options.get,
+        horizontal=True,
+        label_visibility="collapsed",
+        key="fanpage_scope",
+    )
+    q = normalize(
+        st.text_input(
+            "Tìm Trang", placeholder="Tên Trang, ID hoặc tài khoản", label_visibility="collapsed"
+        )
+    ).strip()
+
+    def owner(p):
+        uid = p["fb_uid"]
+        acc = s.accounts.get(uid)
+        if not acc:
+            return f"Tài khoản đã gỡ · UID {uid}"
+        browser = {"gpm": "GPMLogin", "ixbrowser": "ixBrowser"}.get(acc["browser"], "Chrome")
+        return f"{acc['fb_name'] or uid} · {browser}"
+
     listed = [
-        (k, p) for k, p in s.pages.items() if q in normalize(f"{p['name']} {k} {p.get('fb_name', '')}")
+        (k, p)
+        for k, p in s.pages.items()
+        if (scope == "all" or p["active"] == (scope == "active"))
+        and q in normalize(f"{p['name']} {k} {p.get('page_id') or ''} {owner(p)} {p['fb_uid']}")
     ]
     if not listed:
         return st.info("Chưa có Trang phù hợp.")
-    with st.container(height=370, border=True):
-        rows(
-            [
-                (
-                    p["name"],
-                    f"{p.get('fb_name', '')} · {p['slug']}",
-                    p["reason"] or "Trong phạm vi",
-                    "green" if p["active"] else "red",
-                )
-                for _, p in listed
-            ]
-        )
-    slug = st.selectbox(
-        "Trang đích", [k for k, _ in listed], format_func=lambda k: s.pages[k]["name"] + " · " + k
+    listed.sort(
+        key=lambda pair: (
+            pair[1]["active"],
+            s.accounts.get(pair[1]["fb_uid"], {}).get("scanned_at") or "",
+        ),
+        reverse=True,
     )
+    with st.container(height=min(370, 40 + 80 * len(listed)), border=True, key="saved_pages", gap=None):
+        for k, p in listed:
+            detail = f"{owner(p)} · {p.get('page_id') or k}"
+            if not p["active"]:
+                rows([(p["name"], detail, p["reason"], "red")])
+                continue
+            info, remove = st.columns([12, 1], vertical_alignment="center")
+            with info:
+                rows([(p["name"], detail, "Đang dùng", "green")])
+            if remove.button(
+                "",
+                icon=":material/delete:",
+                key=f"remove_fanpage_{k}",
+                help=f"Gỡ Fanpage · {p['name']}",
+                disabled=not local_server(),
+            ):
+                root = data.manager()
+                version = data.account_version(root)
+                if data.snapshot(root, posts=False).pages.get(k) != p:
+                    read_manager.clear()
+                    st.rerun()
+                remove_page_dialog(p, owner(p), version)
+    targets = [k for k, p in listed if p["active"]]
+    if not targets:
+        return
+    slug = st.selectbox("Trang đích", targets, format_func=lambda k: s.pages[k]["name"] + " · " + k)
     if s.pages[slug]["active"]:
         a, b = st.columns(2)
         if a.button("Lập lịch cho Trang", type="primary"):

@@ -28,7 +28,7 @@ def verify(port):
         def click(name):
             p.get_by_role("button", name=name, exact=True).first.click()
 
-        expect(p.locator(".cs-metrics")).to_contain_text("1/1")
+        expect(p.locator(".cs-metrics")).to_contain_text("1/2")
         for key in [
             "stories",
             "queue",
@@ -53,6 +53,68 @@ def verify(port):
             nav(key)
         expect(p.locator(".stException")).to_have_count(0)
         assert len(browser.contexts[0].pages) == 1
+        nav("accounts")
+        main = p.locator("main")
+        expect(main.get_by_role("radio", name="ixBrowser")).to_be_checked()
+        expect(main.get_by_role("button", name="Quét hồ sơ này")).to_be_disabled()
+        expect(main.get_by_role("button", name="Quét Chrome và GPM")).to_have_count(0)
+
+        def check_command(button, command, execute=False):
+            click(button)
+            dialog = p.locator("[role=dialog]")
+            expect(dialog.locator("code")).to_have_text(command)
+            if execute:
+                click("Xác nhận thực hiện")
+                expect(main).to_contain_text("Kết quả quét")
+                expect(main).not_to_contain_text("Mock " + command)
+            else:
+                p.keyboard.press("Escape")
+            expect(dialog).to_have_count(0)
+
+        check_command("Quét tất cả tài khoản", "scan --ixbrowser")
+        click("Quét hồ sơ ixBrowser")
+        expect(main).to_contain_text("Hồ sơ ixBrowser · 2 hồ sơ")
+        main.get_by_role("combobox").first.click()
+        p.get_by_role("option", name="#42 · Demo").click()
+        expect(main.get_by_role("button", name="Quét hồ sơ này")).to_be_enabled()
+        check_command("Kiểm tra kết nối", "ix-check --profile 42 --facebook")
+        main.get_by_text("Liên kết tài khoản đã có", exact=True).click()
+        check_command("Liên kết hồ sơ", "ix-link 1 42")
+        check_command("Quét hồ sơ này", "scan --ixbrowser --profile 42", execute=True)
+        expect(main).to_contain_text("Tài khoản đã lưu · 2")
+        expect(main.locator(".cs-list b").first).to_have_text("New Account")
+        remove = main.locator(".st-key-remove_account_2 button:visible")
+        remove.click()
+        expect(p.locator("[role=dialog]")).to_contain_text("New Account")
+        click("Hủy")
+        expect(p.locator("[role=dialog]")).to_have_count(0)
+        expect(remove).to_have_count(1)
+        expect(main).to_contain_text("Tài khoản đã lưu · 2")
+        remove.click()
+        click("Xác nhận xóa")
+        expect(main).to_contain_text("Tài khoản đã lưu · 1")
+        expect(main.locator(".cs-list b").first).to_have_text("Test")
+        main.get_by_text("GPMLogin", exact=True).click()
+        check_command("Quét tài khoản", "scan --gpm")
+        main.get_by_text("Chrome", exact=True).click()
+        check_command("Quét tài khoản", "scan")
+        nav("pages")
+        main.get_by_text("Quét Fanpage trên ixBrowser", exact=True).click()
+        check_command("Quét tất cả tài khoản", "scan --ixbrowser", execute=True)
+        page_list = main.locator(".st-key-saved_pages")
+        expect(page_list.locator(".cs-list b")).to_have_text(["New Page", "Demo"])
+        remove_page = page_list.locator(".st-key-remove_fanpage_new button:visible")
+        remove_page.click()
+        expect(p.locator("[role=dialog]")).to_contain_text("New Page")
+        click("Hủy")
+        expect(p.locator("[role=dialog]")).to_have_count(0)
+        expect(page_list.locator(".cs-list b")).to_have_count(2)
+        remove_page.click()
+        click("Xác nhận gỡ")
+        expect(page_list.locator(".cs-list b")).to_have_text(["Demo"])
+        main.get_by_text("Đã ngừng · 2", exact=True).click()
+        expect(page_list.locator(".cs-list b")).to_have_text(["New Page", "Old Page"])
+        expect(main.get_by_role("button", name="Lập lịch cho Trang")).to_have_count(0)
         nav("stories")
         frame = p.frame_locator("iframe[title*='fb_story_grid']")
         expect(frame.locator("#queuerun")).to_be_disabled()
@@ -144,6 +206,16 @@ def main():
                 "pages/demo/page.json",
                 {"slug": "demo", "name": "Demo", "fb_uid": "1", "url": "https://example.org/1"},
             ),
+            (
+                "pages/old/page.json",
+                {
+                    "slug": "old",
+                    "name": "Old Page",
+                    "fb_uid": "1",
+                    "page_id": "9",
+                    "url": "https://example.org/9",
+                },
+            ),
             ("config/page-allowlist.json", {"demo": "1"}),
             ("config/settings.json", {}),
             ("config/profiles.json", {"accounts": [{"fb_uid": "1", "fb_name": "Test"}]}),
@@ -153,7 +225,15 @@ def main():
             file.write_text(json.dumps(obj), encoding="utf8")
         (manager / "tools").mkdir()
         (manager / "tools/fbpm.py").write_text(
-            """import sys
+            """import sys, json
+from pathlib import Path
+from contextlib import nullcontext
+def queue_lock(*args): return nullcontext()
+def now(): return "2026-12-30 11:40:21"
+class FakeIx:
+    def profiles(self):
+        return [{"id":7,"name":"Demo"},{"id":42,"name":"Demo"}]
+def ix_client(): return FakeIx()
 def page_meta(slug): return {}
 def in_scope(meta): return True
 def is_crosspost(folder,post): return False
@@ -162,8 +242,22 @@ def _validate(folder,post):
     assert post["source"]=="sstorytool"
     return {}
 if __name__=="__main__":
-    assert sys.argv[1:] == ["snapshot"]
-    print("Fixture OK")
+    if sys.argv[1:] == ["snapshot"]:
+        print("Fixture OK")
+    else:
+        assert sys.argv[1:] in (["scan","--ixbrowser"],["scan","--ixbrowser","--profile","42"])
+        file = Path("config/profiles.json")
+        config = json.loads(file.read_text())
+        config["accounts"].append({"fb_uid":"2","fb_name":"New Account","browser":"ixbrowser",
+                                   "ixbrowser_id":42,"scanned_at":now()})
+        file.write_text(json.dumps(config))
+        if sys.argv[1:] == ["scan", "--ixbrowser"]:
+            page = Path("pages/new/page.json")
+            page.parent.mkdir(parents=True)
+            page.write_text(json.dumps(dict(slug="new",name="New Page",fb_uid="2",
+                                           page_id="42",url="https://example.org/42")))
+            Path("config/page-allowlist.json").write_text(json.dumps({"demo":"1","new":"2"}))
+        print("Mock",*sys.argv[1:])
 """
         )
         sock.bind(("127.0.0.1", 0))

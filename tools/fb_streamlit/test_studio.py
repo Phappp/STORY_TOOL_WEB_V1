@@ -41,6 +41,186 @@ class StudioTest(unittest.TestCase):
         self.assertFalse(data.snapshot(self.ws).pages)
         self.assertTrue(data.snapshot(self.ws).warnings)
 
+    def test_scan_summary_only_counts_scanned_accounts(self):
+        before = data.snapshot(self.root, posts=False)
+        self.write(
+            self.root / "config/profiles.json",
+            {
+                "accounts": [
+                    {"fb_uid": "1", "fb_name": "A"},
+                    {"fb_uid": "2", "browser": "ixbrowser", "scanned_at": "2026-12-30 11:40:21"},
+                ]
+            },
+        )
+        self.write(self.root / "pages/beach/page.json", dict(self.meta, slug="beach", fb_uid="2"))
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1", "beach": "2"})
+        after = data.snapshot(self.root, posts=False)
+        report = data.scan_report(before, after)
+        self.assertEqual(report["added"], ["2"])
+        self.assertEqual(report["updated"], [])
+        self.assertEqual(report["pages"], ["beach"])
+        before.accounts["2"] = dict(after.accounts["2"], scanned_at="2026-12-29 11:40:21")
+        report = data.scan_report(before, after)
+        self.assertEqual(report["updated"], ["2"])
+        self.assertEqual(report["added"], [])
+        self.assertFalse(data.scan_report(after, after)["pages"])
+
+    def prepare_remove(self):
+        tools = self.root / "tools"
+        tools.mkdir()
+        (tools / "fbpm.py").write_text(
+            "from contextlib import nullcontext\ndef queue_lock(*args): return nullcontext()\n"
+            "def now(): return '2026-12-30 12:00:00'\n"
+        )
+        self.write(
+            self.root / "config/profiles.json",
+            {
+                "custom": "keep",
+                "accounts": [{"fb_uid": "1", "fb_name": "A"}, {"fb_uid": "2"}],
+            },
+        )
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1", "other": "2"})
+        self.write(self.page / "posts/old/post.json", {"status": "posted"})
+        return {"version": data.account_version(self.root), "calendar": str(self.db)}
+
+    def test_remove_only_selected_account_keeps_page_and_history(self):
+        payload = self.prepare_remove()
+        data.run(self.root, ["remove-account", "1"], payload=payload)
+        state = data.snapshot(self.root)
+        self.assertEqual(list(state.accounts), ["2"])
+        self.assertFalse(state.pages["travel"]["active"])
+        self.assertEqual(state.posts[0]["status"], "posted")
+        self.assertEqual(data.read(self.root / "config/profiles.json")["custom"], "keep")
+        self.assertEqual(data.read(self.root / "config/page-allowlist.json"), {"other": "2"})
+
+    def test_remove_fanpage_keeps_account_sibling_page_and_posts(self):
+        payload = self.prepare_remove()
+        self.write(self.root / "pages/beach/page.json", dict(self.meta, slug="beach", page_id="24"))
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1", "beach": "1", "other": "2"})
+        payload.update(version=data.account_version(self.root), owner="1", page_id="23")
+        config = (self.root / "config/profiles.json").read_bytes()
+        data.run(self.root, ["remove-fanpage", "travel"], payload=payload)
+        state = data.snapshot(self.root)
+        self.assertFalse(state.pages["travel"]["active"])
+        self.assertTrue(state.pages["beach"]["active"])
+        self.assertEqual(state.posts[0]["status"], "posted")
+        self.assertEqual((self.root / "config/profiles.json").read_bytes(), config)
+        self.assertEqual(
+            data.read(self.root / "config/page-allowlist.json"), {"beach": "1", "other": "2"}
+        )
+
+    def test_remove_fanpage_checks_identity(self):
+        payload = self.prepare_remove()
+        payload.update(owner="1", page_id="23")
+        self.write(self.page / "page.json", dict(self.meta, page_id="changed"))
+        with self.assertRaisesRegex(ValueError, "thay đổi"):
+            data.run(self.root, ["remove-fanpage", "travel"], payload=payload)
+        self.assertTrue(data.snapshot(self.root).pages["travel"]["active"])
+
+    def test_remove_fanpage_blocks_only_its_own_schedule(self):
+        payload = self.prepare_remove()
+        self.write(self.root / "pages/beach/page.json", dict(self.meta, slug="beach", page_id="24"))
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1", "beach": "1"})
+        payload.update(version=data.account_version(self.root), owner="1", page_id="23")
+        with patch.object(jobs, "validate_source"):
+            jobs.approve(self.db, self.root, self.job, 1)
+        for state in ("planned", "running"):
+            if state == "running":
+                jobs.claim(self.db, self.job["at"], self.root)
+            with self.assertRaisesRegex(ValueError, "lịch"):
+                data.run(self.root, ["remove-fanpage", "travel"], payload=payload)
+        data.run(self.root, ["remove-fanpage", "beach"], payload=dict(payload, page_id="24"))
+        self.assertTrue(data.snapshot(self.root).pages["travel"]["active"])
+        self.assertFalse(data.snapshot(self.root).pages["beach"]["active"])
+
+    def test_remove_many_inactive_pages_moves_them_to_recoverable_trash(self):
+        self.prepare_remove()
+        old = self.root / "pages" / "old-page"
+        self.write(old / "page.json", dict(self.meta, slug="old-page", name="Old Page", page_id="99"))
+        self.write(old / "posts" / "saved" / "post.json", {"status": "posted", "text": "history"})
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1"})
+        payload = {
+            "version": data.account_version(self.root),
+            "calendar": str(self.db),
+            "slugs": ["old-page"],
+            "pages": {"old-page": {"fb_uid": "1", "page_id": "99"}},
+        }
+        data.run(self.root, ["remove-fanpages"], payload=payload)
+        self.assertFalse(old.exists())
+        self.assertTrue(list((self.root / ".trash/removed-pages").glob("*/posts/saved/post.json")))
+        self.assertTrue(data.snapshot(self.root).pages["travel"]["active"])
+        self.assertNotIn("old-page", data.snapshot(self.root).pages)
+
+    def test_remove_many_rejects_active_or_changed_pages_before_moving_anything(self):
+        self.prepare_remove()
+        old = self.root / "pages" / "old-page"
+        self.write(old / "page.json", dict(self.meta, slug="old-page", page_id="99"))
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1"})
+        payload = {
+            "version": data.account_version(self.root),
+            "calendar": str(self.db),
+            "slugs": ["travel", "old-page"],
+            "pages": {
+                "travel": {"fb_uid": "1", "page_id": "23"},
+                "old-page": {"fb_uid": "1", "page_id": "changed"},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "thay đổi"):
+            data.run(self.root, ["remove-fanpages"], payload=payload)
+        self.assertTrue(old.exists())
+        self.assertTrue(self.page.exists())
+
+    def test_remove_rejects_stale_selection(self):
+        payload = self.prepare_remove()
+        self.write(self.root / "config/page-allowlist.json", {"other": "2"})
+        with self.assertRaisesRegex(ValueError, "thay đổi"):
+            data.run(self.root, ["remove-account", "1"], payload=payload)
+        self.assertIn("1", data.snapshot(self.root).accounts)
+
+    def test_remove_blocks_pending_jobs(self):
+        payload = self.prepare_remove()
+        with patch.object(jobs, "validate_source"):
+            jobs.approve(self.db, self.root, self.job, 1)
+        with self.assertRaisesRegex(ValueError, "lịch"):
+            data.run(self.root, ["remove-account", "1"], payload=payload)
+        jobs.claim(self.db, self.job["at"], self.root)
+        with self.assertRaisesRegex(ValueError, "lịch"):
+            data.run(self.root, ["remove-account", "1"], payload=payload)
+        self.assertTrue(data.snapshot(self.root).pages["travel"]["active"])
+
+    def test_ix_profiles(self):
+        tools = self.root / "tools"
+        tools.mkdir()
+        (tools / "fbpm.py").write_text(
+            """
+class Client:
+    def profiles(self):
+        return [dict(id=i, name='Demo', extra='private') for i in range(1, 301)]
+def ix_client(): return Client()
+"""
+        )
+        profiles = json.loads(data.run(self.root, ["ix-profiles"]))
+        self.assertEqual(len(profiles), 300)
+        self.assertEqual(profiles[-1], {"id": 300, "name": "Demo"})
+
+    def test_ix_scan_errors(self):
+        with patch("studio_data.subprocess.run") as run:
+            run.return_value.returncode = 1
+            run.return_value.stderr = "Không quét thành công profile ixBrowser nào."
+            run.return_value.stdout = "UID private đã gắn profile khác. Dùng ix-link để chuyển."
+            with self.assertRaisesRegex(ValueError, "Liên kết hồ sơ") as caught:
+                data.run(self.root, ["scan", "--ixbrowser"])
+            self.assertNotIn("private", str(caught.exception))
+            run.return_value.stdout = "ixBrowser 42 — FB_NETWORK: ERR_CONNECTION_RESET"
+            with self.assertRaisesRegex(ValueError, "ERR_CONNECTION_RESET.*proxy"):
+                data.run(self.root, ["scan", "--ixbrowser"])
+            run.return_value.stderr = "FB_NETWORK: ERR_TUNNEL_CONNECTION_FAILED"
+            with self.assertRaisesRegex(ValueError, "ERR_TUNNEL_CONNECTION_FAILED"):
+                data.run(self.root, ["ix-check", "--profile", "42", "--facebook"])
+            run.return_value.stderr = "IX_API: connection error"
+            with self.assertRaisesRegex(ValueError, "Local API"):
+                data.run(self.root, ["ix-profiles"])
+
     def test_archive_collision(self):
         import stories
 

@@ -75,6 +75,13 @@ main [data-testid=stHorizontalBlock]:has(.sst-topbar-copy){min-height:56px}
 main .sst-topbar-rule{margin-top:-10px;margin-bottom:12px}
 main .sst-page-head h1{line-height:1.2}
 .cs-list p{font-size:13px!important;color:#99a7b3!important}
+:is(.st-key-saved_accounts,.st-key-saved_pages) [data-testid=stHorizontalBlock]{border-top:1px solid #ffffff12;flex-wrap:nowrap!important;gap:10px!important}
+:is(.st-key-saved_accounts,.st-key-saved_pages) [data-testid=stColumn]:first-child{flex:1 1 auto!important;min-width:0!important}
+:is(.st-key-saved_accounts,.st-key-saved_pages) [data-testid=stColumn]:last-child{flex:0 0 36px!important;min-width:36px!important}
+:is(.st-key-saved_accounts,.st-key-saved_pages) .cs-list>div{border:0}
+:is(.st-key-saved_accounts,.st-key-saved_pages) .cs-list small{white-space:normal;overflow-wrap:anywhere}
+:is(.st-key-saved_accounts,.st-key-saved_pages) button[kind=secondary]{width:34px!important;min-height:34px!important;padding:0!important;color:#97a6b4!important;background:transparent!important;border-color:transparent!important}
+:is(.st-key-saved_accounts,.st-key-saved_pages) button[kind=secondary]:hover{color:#ffa697!important;background:#ff897717!important;border-color:#ff897737!important}
 @media(max-height:740px){
  #stSidebar [data-testid=stVerticalBlock]:has(> .st-key-sst_nav_overview){padding:7px 0!important}
  #stSidebar .sst-nav-label{padding-block:4px 1px}
