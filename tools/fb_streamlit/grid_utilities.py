@@ -46,11 +46,36 @@ def source_for(root, sid, story):
     if text.strip():
         if ga.steps.text_hash(text) != block.get("input_hash"):
             return ""
-        if not block.get("pending") and (
-            stories.refs_of(root, sid) or (block.get("state") == stories.DONE and not block.get("refs"))
-        ):
+        if not block.get("pending") and stories.refs_of(root, sid):
             return ""
     return url
+
+
+def one_time_b0_repair(root, sid, story) -> bool:
+    """Identify a legacy B0 ``done`` record with no actual reference image."""
+    block = story.get("b0") or {}
+    return bool(
+        block.get("state") == stories.DONE
+        and not block.get("refs")
+        and not stories.refs_of(root, sid)
+        and not block.get("auto_repair_once")
+        and ga.b0_state(root, sid, story=story) != stories.DONE
+    )
+
+
+def mark_b0_repair(root, sid) -> None:
+    """Persist the one-shot repair marker before the worker starts."""
+    story = stories.load_story(root, sid)
+    block = dict(story.get("b0") or {})
+    block["auto_repair_once"] = True
+    stories.update_story(root, sid, b0=block)
+
+
+def clear_b0_repair(root, sid) -> None:
+    story = stories.load_story(root, sid)
+    block = dict(story.get("b0") or {})
+    block.pop("auto_repair_once", None)
+    stories.update_story(root, sid, b0=block)
 
 
 class Utilities:
@@ -146,6 +171,7 @@ class Utilities:
             report["refused"] = result["total"]
             report["checked"] = result["checked"]
         auto = {}
+        repair_once = set()
         auto_ids = []
         for sid in ids:
             story = stories.load_story(root, sid)
@@ -165,6 +191,12 @@ class Utilities:
             if "b0" in busy.get(sid, {}):
                 report["pending"] += 1
                 continue
+            if ((story.get("b0") or {}).get("auto_repair_once")
+                    and ga.b0_state(root, sid, story=story) != stories.DONE):
+                # The one permitted repair already ran. Keep the missing
+                # marker visible for manual review, but do not loop forever.
+                self.attempts.pop((root, sid), None)
+                continue
             try:
                 url = source_for(root, sid, story)
             except ValueError:
@@ -181,18 +213,30 @@ class Utilities:
                 continue
             if previous != token:
                 count, due = 0, 0
-            if count >= 3:
+            one_shot = one_time_b0_repair(root, sid, story)
+            if not one_shot and count >= 3:
                 report["failed"] += 1
                 continue
             report["pending"] += 1
             if now >= due and sid not in busy and sid not in snap["inline"]:
                 auto[sid] = (token, count)
+                if one_shot:
+                    repair_once.add(sid)
         if auto:
             job = gr.job_for({"source": "b0_batch", "ids": list(auto)}, root)[0][0]
             job.event["auto_sources"] = {sid: token for sid, (token, _) in auto.items()}
-            if "đang chờ/chạy" not in self.runner.submit(job):
+            for sid in repair_once:
+                # Mark before the worker can call run_b0; its optimistic
+                # commit check must see the same metadata as the started run.
+                mark_b0_repair(root, sid)
+            message = self.runner.submit(job)
+            if "đang chờ/chạy" not in message:
                 for sid, (token, count) in auto.items():
-                    self.attempts[root, sid] = (token, count + 1, now + (60, 300, 0)[count])
+                    if sid not in repair_once:
+                        self.attempts[root, sid] = (token, count + 1, now + (60, 300, 0)[count])
+            else:
+                for sid in repair_once:
+                    clear_b0_repair(root, sid)
         if inputs != self.inputs or photos != self.photos:
             self.revision += 1
         self.draft_mode = draft_mode

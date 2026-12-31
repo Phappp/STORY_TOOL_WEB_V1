@@ -77,7 +77,7 @@ class UtilityTest(unittest.TestCase):
                 self.worker.tick(root)
                 self.assertEqual(submit.call_args.args[0].root, root)
 
-    def test_completed_caption_without_photo_does_not_loop(self):
+    def test_completed_caption_without_photo_gets_one_repair(self):
         stories.update_story(self.root, self.sid, source=self.url)
         stories.save_input(self.root, self.sid, "existing")
         steps.set_b0(
@@ -85,8 +85,10 @@ class UtilityTest(unittest.TestCase):
         )
         with patch.object(self.runner, "submit", return_value="ok") as submit:
             self.worker.tick(self.root)
+            submit.assert_called_once()
+            self.assertTrue(stories.load_story(self.root, self.sid)["b0"]["auto_repair_once"])
             self.worker.tick(self.root)
-            submit.assert_not_called()
+            submit.assert_called_once()
             stories.save_input(self.root, self.sid, "")
             self.worker.tick(self.root)
             submit.assert_called_once()

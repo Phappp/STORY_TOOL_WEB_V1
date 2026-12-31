@@ -96,6 +96,28 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(self.calls, ["b0", "b1", "b2", "b3", "b4", "b5", "published"])
         self.assertTrue(stories.load_story(self.root, self.sid)["link"])
 
+    def test_b0_done_without_refs_gets_one_repair_candidate(self):
+        url = "https://www.facebook.com/test/posts/repair"
+        caption = "Caption đã trích trước đó"
+        stories.save_input(self.root, self.sid, caption)
+        stories.update_story(
+            self.root,
+            self.sid,
+            source=url,
+            b0={
+                "state": stories.DONE,
+                "url": url,
+                "input_hash": ga.steps.text_hash(caption),
+                "refs": 0,
+            },
+        )
+        story = stories.load_story(self.root, self.sid)
+        self.assertEqual(grid_utilities.source_for(self.root, self.sid, story), url)
+        self.assertTrue(grid_utilities.one_time_b0_repair(self.root, self.sid, story))
+        grid_utilities.mark_b0_repair(self.root, self.sid)
+        story = stories.load_story(self.root, self.sid)
+        self.assertFalse(grid_utilities.one_time_b0_repair(self.root, self.sid, story))
+
     def test_create_during_pause_resume_after_restart_and_skip_finished_steps(self):
         grid_b5.configure(self.root, self.site, "")
         prefs = ga.load_prefs(self.root)

@@ -76,6 +76,9 @@ BUSY_STATES = {stories.RUNNING, ga.STALE}  # folder nói bước này đang có 
 PROV_KEYS = {"b1": "grid_prov_b1", "b2": "grid_prov_b2", "b3": "grid_prov_b3", "translate": "grid_prov_translate"}
 PRESET_KEY = "ws_preset"  # cùng key cho Grid và trang Tạo bài: một widget, một ý nghĩa, một sự thật
 PRESET_NONE_LABEL = "— Chưa chọn (mỗi bài theo preset_id của nó) —"
+WORKSPACE_PANEL_KEY = "grid_workspace_panel_open"
+WORKSPACE_PANEL_ROOT_KEY = "grid_workspace_panel_root"
+WORKSPACE_PANEL_CLOSE_KEY = "grid_workspace_panel_close"
 # Khi fragment vẽ lại, Streamlit đánh dấu phần tử của nó bằng data-stale và gắn class có `opacity: .33`
 # kèm `transition: opacity 1s ease-in .5s` -> lưới mờ rồi hiện lại MỖI NHỊP (2s), chính là cái nhấp nháy
 # thấy được dù không chạy gì. Lưới không cần tín hiệu "đang tải" đó nên tắt đúng phần tử của nó.
@@ -128,6 +131,11 @@ def save_provider_pref(ctx: ga.Ctx, step: str) -> None:
     note = ga.set_pref_providers(ctx.root, step, names)
     if note:
         st.session_state["grid_pref_note"] = note
+    # Native st.expander only applies `expanded` on its first mount and keeps
+    # the browser-side open state on reruns.  The workspace panel is controlled
+    # by this state instead, so a changed provider always closes the panel.
+    st.session_state[WORKSPACE_PANEL_KEY] = False
+    st.session_state[WORKSPACE_PANEL_CLOSE_KEY] = True
 
 
 def save_preset_pref(ctx: ga.Ctx) -> None:
@@ -143,6 +151,8 @@ def save_preset_pref(ctx: ga.Ctx) -> None:
     st.session_state["grid_pref_note"] = note or (
         f"Preset chung: {ctx.presets[pid]['name']} — MỌI bài trong workspace này chạy theo bộ đó."
         if pid else "Bỏ preset chung — mỗi bài lại theo preset_id của nó.")
+    st.session_state[WORKSPACE_PANEL_KEY] = False
+    st.session_state[WORKSPACE_PANEL_CLOSE_KEY] = True
 
 
 def workspace_bar(ctx: ga.Ctx) -> None:
@@ -158,6 +168,13 @@ def workspace_bar(ctx: ga.Ctx) -> None:
     names = ga.provider_names(ctx)
     stored = ga.pref_providers(ctx.root)
     note = st.session_state.pop("grid_pref_note", None)
+
+    # Consume the close request at render time as well as in the callback.
+    # This covers Streamlit versions where a widget callback is batched with
+    # the following rerun and the old panel delta would otherwise remain on
+    # screen for one more render.
+    if st.session_state.pop(WORKSPACE_PANEL_CLOSE_KEY, False):
+        st.session_state[WORKSPACE_PANEL_KEY] = False
 
     # --- Prep: sync/validate từng bước (giống logic cũ, chỉ tách ra trước expander) ---
     for step in list(ga.ALL_STEPS) + ["translate"]:
@@ -192,88 +209,110 @@ def workspace_bar(ctx: ga.Ctx) -> None:
     else:
         expander_label = f"Workspace · Đã chọn 3 bước · Preset: {preset_name}"
 
-    with st.expander(expander_label, expanded=False):
-        if note:
-            st.caption(note)
+    # Do not use st.expander here. Its `expanded=False` is an initial value,
+    # not a controlled value, so changing a multiselect/preset leaves the
+    # browser-side details element open after Streamlit reruns.  A normal
+    # button + conditional container gives us deterministic collapse behavior.
+    if st.session_state.get(WORKSPACE_PANEL_ROOT_KEY) != str(ctx.root):
+        st.session_state[WORKSPACE_PANEL_ROOT_KEY] = str(ctx.root)
+        st.session_state[WORKSPACE_PANEL_KEY] = False
 
-        if not names:
-            st.warning("Chưa có provider nào — mở **Cấu hình ▸ Providers** để thêm.")
-        else:
-            st.caption("Provider theo bước")
-            _PIPELINE_HELP = (
-                "Mỗi bước cần ít nhất một provider. Chọn nhiều provider để chạy song song. "
-                "Cấu hình riêng của story được ưu tiên."
-            )
+    panel_open = bool(st.session_state.get(WORKSPACE_PANEL_KEY, False))
+    if st.button(
+        ("▾ " if panel_open else "▸ ") + expander_label,
+        key="grid_workspace_panel_toggle",
+        use_container_width=True,
+        type="secondary",
+    ):
+        st.session_state[WORKSPACE_PANEL_KEY] = not panel_open
+        st.rerun()
 
-            # Hàng header
-            hcols = st.columns([1, 3, 3, 3])
-            hcols[0].markdown("<div style='font-size:11px;color:#5a7499;font-weight:700'>Bước</div>", unsafe_allow_html=True)
-            hcols[1].markdown("<div style='font-size:11px;color:#5a7499;font-weight:700'>B1 · Caption</div>", unsafe_allow_html=True)
-            hcols[2].markdown("<div style='font-size:11px;color:#5a7499;font-weight:700'>B2 · Ảnh</div>", unsafe_allow_html=True)
-            hcols[3].markdown("<div style='font-size:11px;color:#5a7499;font-weight:700'>B3 · SEO</div>", unsafe_allow_html=True)
+    if note:
+        st.toast(note, icon="✅")
 
-            # Hàng multiselect
-            row = st.columns([1, 3, 3, 3])
-            row[0].markdown(
-                "<div style='font-size:11px;color:#5a7499;padding-top:8px'>Provider<br><span style='color:#334d6a'>(nhiều bộ OK)</span></div>",
-                unsafe_allow_html=True,
-            )
-            for col, step in zip(row[1:], ga.ALL_STEPS, strict=True):
-                with col:
+    if panel_open:
+        with st.container(border=True, key="grid_workspace_panel"):
+            if note:
+                st.caption(note)
+
+            if not names:
+                st.warning("Chưa có provider nào — mở **Cấu hình ▸ Providers** để thêm.")
+            else:
+                st.caption("Provider theo bước")
+                _PIPELINE_HELP = (
+                    "Mỗi bước cần ít nhất một provider. Chọn nhiều provider để chạy song song. "
+                    "Cấu hình riêng của story được ưu tiên."
+                )
+
+                # Hàng header
+                hcols = st.columns([1, 3, 3, 3])
+                hcols[0].markdown("<div style='font-size:11px;color:#5a7499;font-weight:700'>Bước</div>", unsafe_allow_html=True)
+                hcols[1].markdown("<div style='font-size:11px;color:#5a7499;font-weight:700'>B1 · Caption</div>", unsafe_allow_html=True)
+                hcols[2].markdown("<div style='font-size:11px;color:#5a7499;font-weight:700'>B2 · Ảnh</div>", unsafe_allow_html=True)
+                hcols[3].markdown("<div style='font-size:11px;color:#5a7499;font-weight:700'>B3 · SEO</div>", unsafe_allow_html=True)
+
+                # Hàng multiselect
+                row = st.columns([1, 3, 3, 3])
+                row[0].markdown(
+                    "<div style='font-size:11px;color:#5a7499;padding-top:8px'>Provider<br><span style='color:#334d6a'>(nhiều bộ OK)</span></div>",
+                    unsafe_allow_html=True,
+                )
+                for col, step in zip(row[1:], ga.ALL_STEPS, strict=True):
+                    with col:
+                        st.multiselect(
+                            STEP_LABELS[step],
+                            names,
+                            key=PROV_KEYS[step],
+                            on_change=lambda s=step: save_provider_pref(ctx, s),
+                            help=_PIPELINE_HELP,
+                            label_visibility="collapsed",
+                            placeholder=f"Chọn provider {step.upper()}…",
+                        )
+
+                st.divider()
+
+                # Hàng Dịch + Preset cùng dòng
+                st.markdown(
+                    "<div style='font-size:11px;color:#5a7499;text-transform:uppercase;"
+                    "letter-spacing:.06em;margin-bottom:4px'>🌐 Dịch & Preset</div>",
+                    unsafe_allow_html=True,
+                )
+                bot = st.columns([3, 3])
+                with bot[0]:
                     st.multiselect(
-                        STEP_LABELS[step],
+                        "🇻🇳 Provider Dịch",
                         names,
-                        key=PROV_KEYS[step],
-                        on_change=lambda s=step: save_provider_pref(ctx, s),
-                        help=_PIPELINE_HELP,
-                        label_visibility="collapsed",
-                        placeholder=f"Chọn provider {step.upper()}…",
+                        key=PROV_KEYS["translate"],
+                        on_change=lambda: save_provider_pref(ctx, "translate"),
+                        help=(
+                            "Bộ dùng cho nút '🇻🇳 Dịch' trong modal B1/B3 — dịch nội dung sang tiếng Việt, "
+                            "CHỈ HIỆN TRÊN UI (không ghi file, không đổi màu ô, không tốn lượt B). "
+                            "Bộ đầu tiên được ưu tiên. Nên chọn bộ OpenAI-like; Codex CLI không dịch được."
+                            f" Lưu trong `{ga.PREFS_FILE}`."
+                        ),
+                        placeholder="Chọn provider dịch…",
                     )
 
-            st.divider()
-
-            # Hàng Dịch + Preset cùng dòng
-            st.markdown(
-                "<div style='font-size:11px;color:#5a7499;text-transform:uppercase;"
-                "letter-spacing:.06em;margin-bottom:4px'>🌐 Dịch & Preset</div>",
-                unsafe_allow_html=True,
-            )
-            bot = st.columns([3, 3])
-            with bot[0]:
-                st.multiselect(
-                    "🇻🇳 Provider Dịch",
-                    names,
-                    key=PROV_KEYS["translate"],
-                    on_change=lambda: save_provider_pref(ctx, "translate"),
-                    help=(
-                        "Bộ dùng cho nút '🇻🇳 Dịch' trong modal B1/B3 — dịch nội dung sang tiếng Việt, "
-                        "CHỈ HIỆN TRÊN UI (không ghi file, không đổi màu ô, không tốn lượt B). "
-                        "Bộ đầu tiên được ưu tiên. Nên chọn bộ OpenAI-like; Codex CLI không dịch được."
-                        f" Lưu trong `{ga.PREFS_FILE}`."
-                    ),
-                    placeholder="Chọn provider dịch…",
-                )
-
-            with bot[1]:
-                options = [PRESET_NONE_LABEL] + sorted(
-                    {str(i) for i in ctx.presets},
-                    key=lambda s: str(ctx.presets[int(s)]["name"]).lower(),
-                )
-                st.session_state[PRESET_KEY] = str(pid) if pid in ctx.presets else PRESET_NONE_LABEL
-                st.selectbox(
-                    "📋 Preset chung",
-                    options,
-                    format_func=lambda v: PRESET_NONE_LABEL if v == PRESET_NONE_LABEL
-                    else str(ctx.presets[int(v)]["name"]),
-                    key=PRESET_KEY,
-                    on_change=lambda: save_preset_pref(ctx),
-                    help=(
-                        "Preset chung đè lên preset_id của MỌI bài trong workspace. "
-                        "Bỏ chọn thì mỗi bài theo preset_id riêng của nó."
-                        f" Lưu trong `{ga.PREFS_FILE}`."
-                        if ctx.presets else " (chưa có preset nào — tạo ở Cấu hình ▸ Presets)"
-                    ),
-                )
+                with bot[1]:
+                    options = [PRESET_NONE_LABEL] + sorted(
+                        {str(i) for i in ctx.presets},
+                        key=lambda s: str(ctx.presets[int(s)]["name"]).lower(),
+                    )
+                    st.session_state[PRESET_KEY] = str(pid) if pid in ctx.presets else PRESET_NONE_LABEL
+                    st.selectbox(
+                        "📋 Preset chung",
+                        options,
+                        format_func=lambda v: PRESET_NONE_LABEL if v == PRESET_NONE_LABEL
+                        else str(ctx.presets[int(v)]["name"]),
+                        key=PRESET_KEY,
+                        on_change=lambda: save_preset_pref(ctx),
+                        help=(
+                            "Preset chung đè lên preset_id của MỌI bài trong workspace. "
+                            "Bỏ chọn thì mỗi bài theo preset_id riêng của nó."
+                            f" Lưu trong `{ga.PREFS_FILE}`."
+                            if ctx.presets else " (chưa có preset nào — tạo ở Cấu hình ▸ Presets)"
+                        ),
+                    )
 
 
 def _when(ts: float) -> str:

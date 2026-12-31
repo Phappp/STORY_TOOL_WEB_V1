@@ -21,6 +21,8 @@ import web_publisher as wp
 
 COVER_NOT_SENT = "Không tải được ảnh bìa. Chưa gửi bài lên BlogBio."
 SERIES_SITE = "https://seriesnewdaily.danhngon.pro"
+MAX_TITLE_CHARS = 1_000
+MAX_HTML_CHARS = 250_000
 
 
 class SiteError(wp.PublishError):
@@ -36,9 +38,11 @@ def public_url(site, url):
     host = urlsplit(site).hostname
     allowed = {host}
     if host and host.endswith(".blogbio.app"):
-        allowed.add(host.removesuffix(".blogbio.app") + ".popnexa.com")
-    if host == "ctwesterneu.blogbio.app":
-        allowed.add("ctwesterneu.flazora.com")
+        prefix = host.removesuffix(".blogbio.app")
+        # BlogBio assigns public domains per site. The API origin can redirect
+        # to any of these first-party mirrors; keep the derived hostname exact
+        # instead of accepting an arbitrary external host.
+        allowed.update(prefix + suffix for suffix in (".popnexa.com", ".oedn.net", ".gigglelo.com", ".flazora.com"))
     if (
         parsed.netloc not in allowed
         or parsed.query
@@ -55,13 +59,13 @@ def _materials(root, sid, image_source):
     if steps.is_refusal(item.title) or steps.is_refusal(item.article):
         raise wp.PublishError("Kiểm tra nội dung B1 và B3.")
     title = " ".join(item.title.split())
-    if len(title) > 200:
+    if len(title) > MAX_TITLE_CHARS:
         heading = re.search(r"^#\s+(.+)$", item.article, re.MULTILINE)
         title = formats.to_plain(heading[1]).strip() if heading else item.title.splitlines()[0].strip()
-    if not 0 < len(title) <= 200:
-        raise wp.PublishError("Rút gọn tiêu đề B1 hoặc thêm tiêu đề H1 vào B3 (tối đa 200 ký tự).")
+    if not 0 < len(title) <= MAX_TITLE_CHARS:
+        raise wp.PublishError("Rút gọn tiêu đề B1 hoặc thêm tiêu đề H1 vào B3 (tối đa 1.000 ký tự).")
     html = formats.to_html(item.article).strip()
-    if not 0 < len(html) <= 250_000:
+    if not 0 < len(html) <= MAX_HTML_CHARS:
         raise wp.PublishError("Nội dung B3 phải có từ 1 đến 250.000 ký tự HTML.")
     if not 0 < item.image.stat().st_size <= 10 * 1024 * 1024:
         raise wp.PublishError("Ảnh bìa trống hoặc lớn hơn 10 MB.")
@@ -137,16 +141,19 @@ def _payload(data, as_json):
     return {"json": data} if as_json else {"data": data}
 
 
+def _uses_json_api(site):
+    return site.endswith(".blogbio.app") or site in (
+        "https://dailyneweveryday.danhngon.pro", SERIES_SITE
+    )
+
+
 def _upload(api, storage, site, headers, cover, on_stage, secret):
     raw, meta = cover
     on_stage("BlogBio · Chuẩn bị ảnh", 20)
-    json_mode = site.endswith(".blogbio.app") or site in (
-        "https://dailyneweveryday.danhngon.pro", SERIES_SITE
-    )
     response = api.post(
         site + "/api/uploads/presigned-image-url",
         headers=headers,
-        **_payload(meta, json_mode),
+        **_payload(meta, _uses_json_api(site)),
         timeout=(5, 45),
         allow_redirects=False,
     )
@@ -289,7 +296,7 @@ def publish(root, sid, site, site_id, kind, on_stage, image_source, ticket=None)
             response = api.post(
                 site + "/api/posts",
                 headers=headers,
-                **_payload(body, site.endswith(".blogbio.app")),
+                **_payload(body, _uses_json_api(site)),
                 timeout=(5, 60),
                 allow_redirects=False,
             )

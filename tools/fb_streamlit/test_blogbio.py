@@ -256,4 +256,7 @@ class BlogBioTest(unittest.TestCase):
                 self.calls[0].headers["Content-Type"] == "application/json",
                 profile["value"] in (self.special, bb.SERIES_SITE),
             )
-            self.assertEqual(parse_qs(self.calls[-1].body)["title"], ["News caption"])
+            if profile["value"] in (self.special, bb.SERIES_SITE):
+                self.assertEqual(json.loads(self.calls[-1].body)["title"], "News caption")
+            else:
+                self.assertEqual(parse_qs(self.calls[-1].body)["title"], ["News caption"])
