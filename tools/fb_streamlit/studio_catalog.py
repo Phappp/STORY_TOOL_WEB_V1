@@ -3,6 +3,7 @@
 import sqlite3
 import subprocess
 import time
+from collections import Counter
 from datetime import datetime, timedelta
 from html import escape
 
@@ -212,7 +213,7 @@ def render_plan(entries):
 def approve_daily(ws, destinations, hours, ai, groups, pages, version):
     st.text(f"{country.label(country.get(ws), ws.name)} · {len(hours)} lượt mỗi ngày · Giờ Việt Nam")
     st.write(" · ".join(hours))
-    st.caption("Mỗi lượt tự lấy 1 Reel sẵn sàng, kể cả bài mới thêm sau khi bật. "
+    st.caption("Mỗi khung giờ lấy 1 Reel sẵn sàng cho mỗi Fanpage đủ điều kiện. "
                "Lịch tiếp tục khi đổi workspace và chỉ dừng khi bạn tạm dừng.")
     st.write("Nhãn nội dung AI " + ("bật" if ai else "tắt"))
     with st.expander(f"{len(destinations)} Fanpage đã chọn", expanded=True):
@@ -257,9 +258,21 @@ def daily_panel(ws, snapshot, groups, eligible, schedule):
             st.rerun()
     last = rule.get("last")
     if last:
-        job = next((j for j in schedule if j["id"] == last["job"]), None)
-        result = (f'{job["sid"]} · {job["name"]} · {jobs.STATES[job["state"]]}' if job else last["note"])
-        st.caption(f'Lượt gần nhất · {when(last):%d/%m %H:%M} · {result}')
+        batch = daily.batch_progress(schedule, last["job"])
+        if batch:
+            counts = Counter(j["state"] for j in batch)
+            summary = " · ".join(f"{jobs.STATES[k]} {v}" for k, v in counts.items() if k != "sent")
+            title = f'Lượt {when(last):%d/%m %H:%M} · Đã đăng {counts["sent"]}/{len(batch)}'
+            with st.expander(title + (" · " + summary if summary else "")):
+                if last.get("note"):
+                    st.caption(last["note"])
+                for job in batch:
+                    label = "Đăng bù" if job.get("retry_of") else "Dự kiến"
+                    st.text(f'{label} {when(job):%H:%M} · {job["name"]} · {job["sid"]} · {jobs.STATES[job["state"]]}')
+                    if job.get("note"):
+                        st.caption(job["note"])
+        else:
+            st.caption(f'Lượt gần nhất · {when(last):%d/%m %H:%M} · {last["note"]}')
     if not groups:
         st.info("Chưa có Fanpage đủ quyền Autopost.")
         return ui.nav_button(st, "Quản lý tài khoản", "accounts", "daily_accounts")
@@ -300,7 +313,7 @@ def daily_panel(ws, snapshot, groups, eligible, schedule):
         st.caption("Lịch cũ vẫn chạy cho đến khi bạn xác nhận thay đổi.")
     if not selected or not hours:
         return st.info("Chọn Fanpage và thêm giờ để xem lịch 24 giờ tới.")
-    preview = {"destinations": destinations, "cursor": rule.get("cursor", 0)
+    preview = {"destinations": destinations, "hours": hours, "cursor": rule.get("cursor", 0)
                if destinations == rule.get("destinations") else 0}
     busy = reservations(snapshot, schedule)
     pool = iter(eligible)
@@ -324,7 +337,8 @@ def daily_panel(ws, snapshot, groups, eligible, schedule):
     with st.container(border=True, key="ap_plan"):
         ui.settings_card("Dự kiến 24 giờ tới", "Tự lấy Reel từ kho khi đến giờ")
         render_plan(rows)
-        st.caption("Mỗi khung giờ xếp một Reel cho từng Fanpage. Các Page cùng profile được giãn theo khoảng nghỉ tài khoản.")
+        st.caption("Giờ dự kiến là thời điểm sớm nhất. Mỗi Page nhận một Reel. "
+                   "Cùng tài khoản sẽ chờ đủ thời gian nghỉ tính từ lúc đăng thành công.")
 
 
 def week_posts(snapshot, ws, now):

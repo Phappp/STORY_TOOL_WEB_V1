@@ -798,6 +798,29 @@ def harness(params,profile):
         self.assertEqual({j["state"] for j in scheduled}, {"running", "planned"})
         self.assertEqual(daily.current(self.db, self.root, self.ws)["last"]["count"], 2)
 
+    def test_daily_progress_counts_recovery_once(self):
+        first = dict(id="a", at=100, state="sent", daily_batch="slot")
+        late = dict(id="b", at=160, state="missed", daily_batch="slot")
+        retry = dict(id="c", at=600, state="running", daily_batch="retry", retry_of="b")
+        self.assertEqual(daily.batch_progress([retry, late, first], "a"), [first, retry])
+
+    def test_daily_serial_uploads_keep_all_ten_pages_in_window(self):
+        start = int(datetime(2026, 12, 31, 18, tzinfo=jobs.VN).timestamp())
+        batch = [dict(owner="1", at=start + 60*i) for i in range(10)]
+        settings = dict(account_gap_minutes=1)
+        end = daily.batch_deadline(start, ["18:00", "23:00"], batch, settings)
+        self.assertEqual(end, start + 59*60)
+        for i, item in enumerate(batch):
+            job = dict(self.job, id=str(i), **item, sid=f"story_{i}", slug=f"page{i}",
+                       digest=str(i), daily_deadline=end, daily_slot=True)
+            jobs._insert(self.db, job, "planned")
+        for i in range(10):
+            claimed = jobs.claim(self.db, start + i*210, self.root)
+            self.assertEqual(claimed["id"], str(i))
+            jobs.finish(self.db, str(i), "sent")
+        self.assertEqual(daily.batch_deadline(start, ["18:25"], batch, settings), start + 1499)
+        self.assertEqual(daily.slot_end(start + 5*3600, ["18:00", "23:00"]), start + 6*3600)
+
     def test_daily_respects_page_quota_and_account_rest(self):
         snap = data.snapshot(self.root)
         snap.settings.update(daily_quota=1, account_gap_minutes=5)

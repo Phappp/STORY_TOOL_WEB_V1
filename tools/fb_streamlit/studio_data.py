@@ -137,6 +137,10 @@ def page(root, slug):
     return m
 
 
+class Expired(ValueError):
+    """The posting window closed before submission."""
+
+
 class Blocked(ValueError):
     """Known pre-submission rejection, before a ready folder was created."""
 
@@ -182,6 +186,10 @@ def run(root, args, *, timeout=1800, gate=False, payload=None):
                     f"{subject} còn lịch chờ hoặc đang chạy. Kiểm tra Lịch đăng trước khi gỡ."
                 )
             raise ValueError("Không thể gỡ mục đã chọn. Kiểm tra cấu hình FBPageManager.")
+        if gate and "STUDIO_REST_EXPIRED" in result.stderr:
+            raise Expired("Hết khung giờ trước khi tài khoản nghỉ đủ.")
+        if gate and "STUDIO_EXPIRED" in result.stderr:
+            raise Expired("Đã hết thời gian đăng của lượt này.")
         if gate and "STUDIO_BLOCKED" in result.stderr:
             raise Blocked("Chưa giao bài. Kiểm tra giờ đăng, quyền Trang, hạn mức và nội dung trùng.")
         if args[0].startswith("ix-") or "--ixbrowser" in args:

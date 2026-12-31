@@ -313,7 +313,7 @@ def claim(path, now, root=None):
         args = () if root is None else (str(root.resolve()),)
         scope = "" if root is None else " AND json_extract(body,'$.manager')=?"
         c.execute(
-            "UPDATE schedule SET state='missed' "
+            "UPDATE schedule SET state='missed', note='Đã hết thời gian đăng của lượt này.' "
             "WHERE state='planned' "
             "AND COALESCE(json_extract(body,'$.daily_deadline'), at + 60) < ?" + scope,
             (now, *args),
@@ -374,13 +374,15 @@ def tick(path, root):
         validate_source(root, job)
         deadline = float(job.get("daily_deadline", job["at"] + 60))
         if time.time() > deadline:
-            return finish(path, job["id"], "missed")
+            return finish(path, job["id"], "missed", "Đã hết thời gian đăng của lượt này.")
         if job.get("auto_cta"):
             cta.persist(Path(job["workspace"]), job["sid"], job["comment"])
         state = "review"
         data.run(root, ["post", str(path.resolve())], gate=True, payload=job)
         if not reconcile(path, root, job):
             finish(path, job["id"], "review", "Chưa xác minh đăng thành công.")
+    except data.Expired as e:
+        finish(path, job["id"], "missed", str(e))
     except data.Blocked as e:
         finish(path, job["id"], "blocked", str(e))
     except Exception as e:  # noqa: BLE001 - any unexpected dispatch outcome must stay locked for review

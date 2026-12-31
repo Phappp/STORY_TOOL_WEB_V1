@@ -108,21 +108,23 @@ def dispatch(fbpm, root, job):
                 folder, post, params = prepare(fbpm, root, job)
                 s = data.snapshot(root)
                 deadline = float(job.get("daily_deadline", job["at"] + 60))
-                if not job["at"] <= time.time() <= deadline:
-                    raise ValueError("Quá giờ.")
+                if time.time() > deadline:
+                    sys.exit("STUDIO_EXPIRED")
+                if time.time() < job["at"]:
+                    raise ValueError("Chưa đến giờ.")
                 try:
                     limits(s, job, datetime.now())
                 except ValueError as exc:
                     if not (job.get("daily_slot") and str(exc) == "Khoảng nghỉ tài khoản."):
                         raise
                     wait = account_gap_wait(s, job, datetime.now())
-                    if not wait or time.time() + wait > deadline:
-                        raise
+                    if time.time() + wait > deadline:
+                        sys.exit("STUDIO_REST_EXPIRED")
                     time.sleep(wait + 0.05)
                     s = data.snapshot(root)
                     limits(s, job, datetime.now())
                 if time.time() > deadline:
-                    raise ValueError("Quá giờ.")
+                    sys.exit("STUDIO_EXPIRED")
                 if job["kind"] == "reel":
                     params.update(
                         fbpm._target(slug),

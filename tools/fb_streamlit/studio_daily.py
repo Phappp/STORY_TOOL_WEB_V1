@@ -51,6 +51,17 @@ def current(path, root, ws):
     return _read(path).get(_key(root, ws), {})
 
 
+def batch_progress(schedule, first_id):
+    """Show the latest attempt for each destination, retaining the initial schedule."""
+    first = next((j for j in schedule if j["id"] == first_id), None)
+    if not first:
+        return []
+    batch_id = first.get("daily_batch")
+    attempts = {j["retry_of"]: j for j in schedule if j.get("retry_of")}
+    rows = [j for j in schedule if j.get("daily_batch") == batch_id] if batch_id else [first]
+    return [attempts.get(j["id"], j) for j in sorted(rows, key=lambda j: j["at"])]
+
+
 def identity(page):
     return {**{field: page.get(field) for field in ("slug", "fb_uid", "page_id", "url")},
             "profile": jobs.profile_key(page)}
@@ -124,6 +135,7 @@ def pick_pages(rule, snapshot, reserved, stamp, eligible=None):
         if datetime.fromtimestamp(job["at"], jobs.VN).date() == day:
             counts[slug] = counts.get(slug, 0) + 1
     selected = []
+    cutoff = slot_end(stamp, rule.get("hours", []))
     local = list(reserved)
     for offset in range(len(destinations)):
         index = (rule.get("cursor", 0) + offset) % len(destinations)
@@ -146,8 +158,8 @@ def pick_pages(rule, snapshot, reserved, stamp, eligible=None):
             ]
             if not conflicts:
                 break
-            candidate = max(candidate, max(conflicts) + gap)
-        if datetime.fromtimestamp(candidate, jobs.VN).date() != day:
+            candidate = ((max(conflicts) + gap + 59) // 60) * 60
+        if candidate >= cutoff:
             continue
         selected.append({
             "index": index,
@@ -187,6 +199,26 @@ def pick_page(rule, snapshot, reserved, stamp, eligible=None):
         if str(bound["fb_uid"]) not in busy and counts.get(slug, 0) < quota:
             return index, bound, group["label"]
     return None
+
+
+def slot_end(stamp, hours):
+    start = datetime.fromtimestamp(stamp, jobs.VN)
+    midnight = (start + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    boundary = min(midnight, next(upcoming(sorted(hours), start), midnight))
+    return int(boundary.timestamp())
+
+
+def batch_deadline(stamp, hours, batch, settings):
+    """Budget serial uploads separately from the mandatory post-publication rest."""
+    gap = 60 * max(1, int(settings.get("account_gap_minutes", 3)))
+    # The calendar runs one upload at a time, including across browser profiles.
+    finish = stamp
+    available = {}
+    for job in sorted(batch, key=lambda item: item["at"]):
+        owner = job["owner"]
+        finish = max(finish, job["at"], available.get(owner, stamp)) + 300
+        available[owner] = finish + gap
+    return min(slot_end(stamp, hours) - 1, int(finish))
 
 
 def _prepare_batch(path, root, rule, stamp):
@@ -233,7 +265,7 @@ def _prepare_batch(path, root, rule, stamp):
     if not batch:
         return None, "Không còn Reel sẵn sàng.", rule.get("cursor", 0)
     batch_id = hashlib.sha256(f"{rule['manager']}|{rule['workspace']}|{stamp}".encode()).hexdigest()[:32]
-    deadline = max(job["at"] for job in batch) + max(300, 60 * max(1, int(snapshot.settings.get("account_gap_minutes", 3))))
+    deadline = batch_deadline(stamp, rule["hours"], batch, snapshot.settings)
     for job in batch:
         job.update(daily_batch=batch_id, daily_deadline=deadline)
     last_index = placements[len(batch) - 1]["index"]
@@ -280,8 +312,9 @@ def claim_due(path, root, now):
                         ).hexdigest()[:32]
                         jobs._write(conn, job, "planned")
                         written.append(job["id"])
-                    first = batch[0]
-                    conn.execute("UPDATE schedule SET state='running' WHERE id=?", (first["id"],))
+                    first = min(batch, key=lambda job: job["at"])
+                    if first["at"] <= now:
+                        conn.execute("UPDATE schedule SET state='running' WHERE id=?", (first["id"],))
                 except ValueError as exc:
                     if written:
                         conn.executemany("DELETE FROM schedule WHERE id=?", [(key,) for key in written])
@@ -295,6 +328,6 @@ def claim_due(path, root, now):
                 "count": len(batch) if batch else 0,
             }
             stories._write_json(path.with_suffix(".daily.json"), rules)
-        if first:
+        if first and first["at"] <= now:
             return first
     return None
