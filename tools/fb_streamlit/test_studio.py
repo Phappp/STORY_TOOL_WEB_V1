@@ -1,12 +1,16 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 import studio_data as data
+import studio_cta as cta
+import studio_daily as daily
 import studio_jobs as jobs
 import stories
+import workspace_country as country
 
 
 class StudioTest(unittest.TestCase):
@@ -14,6 +18,9 @@ class StudioTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
+        for store in (patch.dict("os.environ", FB_TOOL_HOME=str(self.base / "home")), patch("paths._home", None)):
+            store.start()
+            self.addCleanup(store.stop)
         self.root = self.base / "manager"
         self.ws = self.base / "test"
         self.db = self.base / "jobs.sqlite"
@@ -34,7 +41,107 @@ class StudioTest(unittest.TestCase):
         (self.video.parent / "caption.txt").write_text("caption", encoding="utf8")
         (self.video.parent / "image.png").write_bytes(b"image")
         (self.video.parent / "seo.md").write_text("seo", encoding="utf8")
+        self.assign_pages([self.meta])
         self.job = jobs.prepare(self.root, self.ws, "story_001", "travel", "reel", "caption", 2400, True)
+
+    def assign_pages(self, pages, active=True):
+        return country.configure(self.ws, "Poland", "PL", "Polski", active, pages, country.registry()["revision"])
+
+    def test_transfer_needs_fresh_approval_and_invalidates_existing_slots(self):
+        from studio_planning import profiles
+
+        second = self.base / "Germany"
+        second.mkdir()
+        old = country.get(self.ws)
+        dest = daily.targets(data.snapshot(self.root), ["travel"])
+        at = datetime(2026, 1, 1, 10, tzinfo=jobs.VN).timestamp()
+        with patch("studio_daily.time.time", return_value=at - 120):
+            daily.configure(self.db, self.root, self.ws, dest, ["10:00"], False)
+        alias = dict(self.meta, slug="another-slug", fb_uid="2")
+        args = second, "Germany", "DE", "Deutsch", True, [alias], country.registry()["revision"]
+        with self.assertRaisesRegex(ValueError, "xác nhận"):
+            country.configure(*args)
+        self.assertTrue(country.allowed(country.get(self.ws), alias))
+        target = country.configure(*args, transfers={country.page_key(alias): old["workspace_id"]})
+        self.assertFalse(profiles(data.snapshot(self.root), country.get(self.ws)))
+        self.assertTrue(country.allowed(target, self.meta))
+        with self.assertRaises(ValueError):
+            jobs.check(self.root, self.job)
+        with self.assertRaises(ValueError):
+            jobs.prepare(self.root, self.ws, "story_001", "travel", "reel", "caption", at, False)
+        with self.assertRaisesRegex(ValueError, "đã thay đổi"):
+            country.configure(*args)
+        country.configure(self.ws, "PL", "PL", "Polski", True, [alias], country.registry()["revision"],
+                          transfers={country.page_key(alias): target["workspace_id"]})
+        with self.assertRaisesRegex(ValueError, "Liên kết"):
+            jobs.check(self.root, self.job)
+        self.assertFalse(country.post_allowed(self.job, self.meta))
+        self.assertIsNone(daily.claim_due(self.db, self.root, at))
+        self.assertIn("Liên kết", daily.current(self.db, self.root, self.ws)["last"]["note"])
+
+    def test_country_on_generated_assets_and_copied_story(self):
+        import io
+        import shutil
+        import steps
+        from studio_planning import catalog
+        sid = stories.create_story(self.ws, input_text="Script")["id"]
+        stories.save_step_text(self.ws, sid, "b1", "Caption")
+        stories.save_step_text(self.ws, sid, "b3", "Article")
+        stories.save_image(self.ws, sid, self.video.parent / "image.png")
+        stories.save_video(self.ws, sid, io.BytesIO(b"new reel"))
+        stories.update_story(self.ws, sid, web_publish={"state": "done"})
+        story = stories.load_story(self.ws, sid)
+        for k in ("b1", "b2", "b3", "b4", "web_publish"):
+            self.assertEqual(story[k]["origin"], story["origin"])
+        self.assertEqual(story["origin"]["country"], "PL")
+        self.assertIn("Polski", steps.step_prompt("b1", {"caption_prompt": "Test"}, stories.post_view(self.ws, sid)))
+        self.assertEqual(stories.step_text(self.ws, sid, "b1"), "Caption")
+        second = self.base / "same_country"
+        shutil.copytree(self.ws, second)
+        self.assign_pages([])
+        country.configure(second, "Poland 2", "PL", "Polski", True, [self.meta], country.registry()["revision"])
+        self.assertFalse(any(i["state"] == "ready" for i in catalog(second, [])))
+        with self.assertRaisesRegex(ValueError, "không thuộc"):
+            jobs.prepare(self.root, second, sid, "travel", "reel", "Caption", 100, False)
+
+    def test_daily_only_uses_remaining_linked_pages(self):
+        other = dict(self.meta, slug="sea", page_id="42", url="https://facebook.com/42")
+        self.write(self.root / "pages/sea/page.json", other)
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1", "sea": "1"})
+        self.assign_pages([self.meta, other])
+        pages = daily.targets(data.snapshot(self.root), ["travel", "sea"])
+        stamp = datetime(2026, 1, 1, 9, tzinfo=jobs.VN).timestamp()
+        with patch("studio_daily.time.time", return_value=stamp - 120):
+            daily.configure(self.db, self.root, self.ws, pages, ["09:00"], False)
+        remaining = pages[1]
+        self.assign_pages([remaining])
+        job = daily.claim_due(self.db, self.root, stamp)
+        self.assertEqual(job["slug"], remaining["slug"])
+        self.assertEqual(job["origin"]["country"], "PL")
+        self.assertFalse(country.post_allowed(job, pages[0]))
+
+    def test_page_id_aliases_and_rejected_mixed_media(self):
+        for alias in ("https://www.facebook.com/profile.php?id=23", "https://facebook.com/23/"):
+            self.assertEqual(country.page_key({"url": alias}), country.page_key(self.meta))
+        file = self.video.parent / "story.json"
+        story = data.read(file)
+        story["b4"] = {"origin": dict(story["origin"], country="DE")}
+        self.write(file, story)
+        with self.assertRaisesRegex(ValueError, "B4"):
+            jobs.check(self.root, self.job)
+
+    def test_paused_unlinked_and_unconfigured_never_post(self):
+        self.assign_pages([self.meta], active=False)
+        with self.assertRaises(ValueError):
+            jobs.check(self.root, self.job)
+        self.assign_pages([])
+        with self.assertRaises(ValueError):
+            jobs.check(self.root, self.job)
+        with self.assertRaises(ValueError):
+            country.authorization(self.base / "unconfigured", self.meta)
+        with self.assertRaises(ValueError):
+            country.configure(self.ws, "USA", "US", "English", True, [], country.registry()["revision"])
+        self.assertEqual(country.get(self.ws)["country"], "PL")
 
     @staticmethod
     def write(file, obj):
@@ -271,7 +378,8 @@ def set_status(folder,post,status,**extra):
 def harness(params,profile):
     assert profile=="travel" and params["action"]=="post" and params["page_id"]=="23"
     assert params["ai_label"] and Path(params["video"]).read_bytes()==b"test"
-    return {"verified":True,"url":"https://example.org/post"}
+    assert params["first_comment"]=="Read more\\nhttps://example.org/blog"
+    return {"verified":True,"url":"https://example.org/post","first_comment_done":True}
 """,
             encoding="utf8",
         )
@@ -280,12 +388,53 @@ def harness(params,profile):
         with self.assertRaises(data.Blocked):
             jobs.validate_source(self.root, self.job)
         mark.unlink()
+        cta.save(self.ws, "Read more")
+        stories.update_story(self.ws, "story_001", link="https://example.org/blog")
+        self.job = jobs.prepare(self.root, self.ws, "story_001", "travel", "reel", "caption", 2400, True)
         now = int(time.time())
         self.job["at"] = now
         jobs.approve(self.db, self.root, self.job, now - 1)
         self.assertFalse((self.page / "posts").exists())
         jobs.tick(self.db, self.root)
         self.assertEqual(jobs.list_jobs(self.db)[0]["state"], "sent")
+        self.assertEqual((self.video.parent / "tap2.txt").read_text(encoding="utf8"), self.job["comment"])
+        saved = data.read(self.page / "posts" / ("studio-" + self.job["id"]) / "post.json")
+        self.assertEqual(saved["followup"]["status"], "metrics")
+        self.assertEqual(saved["origin"]["country"], "PL")
+        self.assertEqual(saved["followup"]["origin"], saved["origin"])
+        self.assertFalse(saved["followup"]["full_url"])
+
+    def test_workspace_cta_and_stock(self):
+        from studio_catalog import catalog
+
+        def state(schedule=()):
+            return catalog(self.ws, schedule)[0]["state"]
+
+        self.assertEqual(state(), "ready")
+        for status in ("planned", "running", "review", "sent"):
+            self.assertEqual(state([dict(self.job, state=status)]), status)
+        self.assertEqual(state([dict(self.job, state="cancelled")]), "ready")
+        cta.save(self.ws, "Læs mere 👇\nLæs her\nLæs mere 👇")
+        self.assertEqual(cta.choices(self.ws), ["Læs mere 👇", "Læs her"])
+        self.assertEqual(cta.choices(self.root), [])
+        self.assertEqual(state(), "incomplete")
+        stories.update_story(self.ws, "story_001", link="https://example.org/one")
+        self.assertEqual(state(), "ready")
+        pool = []
+        draws = [cta.comment(self.ws, "story_001", remaining=pool).splitlines()[0] for _ in range(4)]
+        self.assertCountEqual(draws[:2], cta.choices(self.ws))
+        self.assertCountEqual(draws[2:], cta.choices(self.ws))
+        with patch("studio_cta.random.choice", return_value="Læs her"):
+            job = jobs.prepare(self.root, self.ws, "story_001", "travel", "reel", "caption", 2400, True)
+        self.assertEqual(job["comment"], "Læs her\nhttps://example.org/one")
+        self.assertFalse((self.video.parent / "tap2.txt").exists())
+        cta.persist(self.ws, "story_001", job["comment"])
+        self.assertEqual(cta.comment(self.ws, "story_001"), job["comment"])
+        stories.update_story(self.ws, "story_001", link="https://example.org/changed")
+        with self.assertRaisesRegex(ValueError, "đổi link"):
+            jobs.check(self.root, job)
+        stories.update_story(self.ws, "story_001", status="posted")
+        self.assertEqual(state(), "sent")
 
     def test_manager_contract(self):
         # Only copy source code. No real Page, credentials, browser or original config.
@@ -463,7 +612,7 @@ def harness(params,profile):
     def test_two_stories_same_page_and_slot(self, validate):
         jobs.approve(self.db, self.root, self.job, 1200)
         other = self.ws / "story_002/video.mp4"
-        other.parent.mkdir()
+        stories.create_story(self.ws)
         other.write_bytes(b"other")
         job = jobs.prepare(self.root, self.ws, "story_002", "travel", "reel", "other", 2400, False)
         with self.assertRaises(ValueError):
@@ -570,3 +719,230 @@ def harness(params,profile):
         self.assertEqual([k for k, _ in times], ["travel", "books"] * 2)
         self.assertEqual(times[1][1] - times[0][1], 180)
         self.assertEqual(times[2][1] - times[0][1], 86400)
+
+    def test_slots_rotate_profiles_and_skip_full_pages(self):
+        from datetime import datetime
+        from studio_catalog import slots
+
+        start = datetime(2026, 2, 15, 10, tzinfo=jobs.VN)
+        pages = [dict(self.meta, slug=slug, fb_uid=uid, chrome_profile={"ixbrowser_id": uid})
+                 for slug, uid in [("a", "1"), ("b", "1"), ("c", "2"), ("d", "2")]]
+        plan = list(slots(start, 1, pages, 4, 1, 4, []))
+        self.assertEqual([slug for slug, _ in plan], ["a", "c", "b", "d"])
+        self.assertEqual([int(at - start.timestamp()) for _, at in plan], [0, 60, 240, 300])
+        prior = dict(slug="a", state="planned", owner="1", at=int(start.timestamp()) - 3600)
+        plan = list(slots(start, 15, pages, 4, 1, 4, [prior]))
+        self.assertEqual([slug for slug, _ in plan], ["b", "c", "d", "a"])
+        self.assertEqual(plan[-1][1] - start.timestamp(), 86400)
+
+    def test_daily_times_and_midnight(self):
+        now = datetime(2026, 1, 1, 21, 15, tzinfo=jobs.VN)
+        times = daily.times(["8:25", "23:00", "08:25", "00:00"])
+        self.assertEqual(times, ["00:00", "08:25", "23:00"])
+        self.assertEqual([d.strftime("%d %H:%M") for d in daily.upcoming(times, now)],
+                         ["01 23:00", "02 00:00", "02 08:25"])
+        for bad in ("24:00", "19:60", "9am", "8:1"):
+            with self.assertRaises(ValueError):
+                daily.times([bad])
+
+    def test_daily_dispatch_once_and_rotate(self):
+        import shutil
+        shutil.copytree(self.video.parent, self.ws / "story_002")
+        (self.ws / "story_002/video.mp4").write_bytes(b"second")
+        other = dict(self.meta, slug="sea", fb_uid="2", page_id="42", url="https://example.org/42")
+        self.assign_pages([self.meta, other])
+        self.write(self.root / "pages/sea/page.json", other)
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1", "sea": "2"})
+        self.write(self.root / "config/profiles.json", {"accounts": [{"fb_uid": "1"}, {"fb_uid": "2"}]})
+        pages = daily.targets(data.snapshot(self.root), ["travel", "sea"])
+        start = datetime(2026, 1, 1, 8, 30, tzinfo=jobs.VN).timestamp()
+        with patch("studio_daily.time.time", return_value=start - 70):
+            daily.configure(self.db, self.root, self.ws, pages, ["08:30", "16:00"], False)
+        dispatched = []
+
+        def manager(root, args, *, payload, **kwargs):
+            if args[0] == "post":
+                dispatched.append((payload["slug"], payload["sid"], payload["ai"],
+                                   jobs.approved(self.db, payload)))
+                self.write(root / "pages" / payload["slug"] / "posts" / ("studio-" + payload["id"]) / "post.json",
+                           dict(source="sstorytool", story_id=payload["sid"], digest=payload["digest"],
+                                status="posted", verified=True))
+
+        with patch("studio_data.run", side_effect=manager):
+            for delta in (60, 86400 + 5, 86400 + 15, 86400 + 27000, 172800):
+                with patch("studio_jobs.time.time", return_value=start + delta):
+                    jobs.tick(self.db, self.root)
+        self.assertEqual(dispatched, [(pages[0]["slug"], "story_001", False, True),
+                                      (pages[1]["slug"], "story_002", False, True)])
+        self.assertEqual([j["state"] for j in jobs.list_jobs(self.db)], ["sent", "sent"])
+        self.assertIn("Không còn Reel", daily.current(self.db, self.root, self.ws)["last"]["note"])
+
+    def test_daily_respects_page_quota_and_account_rest(self):
+        snap = data.snapshot(self.root)
+        snap.settings.update(daily_quota=1, account_gap_minutes=5)
+        rule = dict(destinations=daily.targets(snap, ["travel"]))
+        now = datetime(2026, 1, 1, 9, tzinfo=jobs.VN).timestamp()
+        busy = dict(state="sent", at=now - 240, owner="1", slug="elsewhere")
+        self.assertIsNone(daily.pick_page(rule, snap, [busy], now))
+        self.assertIsNotNone(daily.pick_page(rule, snap, [busy], now + 60))
+        busy["slug"] = "travel"
+        self.assertIsNone(daily.pick_page(rule, snap, [busy], now + 60))
+        self.assertIsNotNone(daily.pick_page(rule, snap, [busy], now + 86400))
+
+    def test_daily_waits_for_blog_when_cta_enabled(self):
+        pages = daily.targets(data.snapshot(self.root), ["travel"])
+        stamp = datetime(2026, 1, 1, 9, tzinfo=jobs.VN).timestamp()
+        cta.save(self.ws, "Læs mere")
+        with patch("studio_daily.time.time", return_value=stamp - 120):
+            daily.configure(self.db, self.root, self.ws, pages, ["09:00", "11:00"], False)
+        self.assertIsNone(daily.claim_due(self.db, self.root, stamp))
+        stories.update_story(self.ws, "story_001", link="https://example.org/article")
+        job = daily.claim_due(self.db, self.root, stamp + 7200)
+        self.assertEqual(job["comment"], "Læs mere\nhttps://example.org/article")
+        self.assertFalse(job["ai"])
+
+    def test_daily_pause_binding_and_race(self):
+        from concurrent.futures import ThreadPoolExecutor
+        pages = daily.targets(data.snapshot(self.root), ["travel"])
+        stamp = datetime(2026, 1, 1, 9, tzinfo=jobs.VN).timestamp()
+        args = self.db, self.root, self.ws, pages, ["09:00"], True
+        with patch("studio_daily.time.time", return_value=stamp):
+            daily.configure(*args)
+        self.assertIsNone(daily.claim_due(self.db, self.root, stamp))
+        self.write(self.page / "page.json", dict(self.meta, page_id="999"))
+        self.assertIsNone(daily.claim_due(self.db, self.root, stamp + 86400))
+        self.write(self.page / "page.json", self.meta)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: daily.claim_due(self.db, self.root, stamp + 172800), range(2)))
+        self.assertEqual(sum(bool(j) for j in results), 1)
+        self.assertTrue(next(j for j in results if j)["ai"])
+        rule = daily.current(self.db, self.root, self.ws)
+        daily.configure(*args, version=rule["version"], enabled=False)
+        with self.assertRaises(ValueError):
+            daily.configure(*args, version=rule["version"])
+        self.assertIsNone(daily.claim_due(self.db, self.root, stamp + 259200))
+        self.assertFalse(daily.current(self.db, self.root, self.ws)["enabled"])
+
+    def test_stock_read_during_windows_replace(self):
+        import os
+        target = self.base / "preview.json"
+        locked = PermissionError("file busy")
+        locked.winerror = 5
+        replace = os.replace
+        calls = []
+
+        def replace_after_read(src, dst):
+            calls.append(dst)
+            if len(calls) == 1:
+                raise locked
+            return replace(src, dst)
+
+        with patch("stories.os.replace", side_effect=replace_after_read):
+            stories._write_json(target, {"value": 1})
+        self.assertEqual(calls, [target, target])
+        self.assertEqual(data.read(target), {"value": 1})
+        with patch("stories.os.replace", side_effect=PermissionError("read only")) as failed:
+            with self.assertRaises(PermissionError):
+                stories._write_json(target, {"value": 2})
+            failed.assert_called_once()
+        self.assertEqual(data.read(target), {"value": 1})
+
+    def test_reel_list_keeps_workspace_and_excludes_incomplete(self):
+        import studio_reels as reels
+        snap = data.snapshot(self.root)
+        ready = dict(sid="story_003", state="ready", caption="Ready")
+        items = [dict(ready, sid="story_001"), dict(ready, state="incomplete", sid="story_004"), ready]
+        schedule = [dict(self.job, state="planned"), dict(self.job, state="planned", workspace="elsewhere")]
+        post = dict(slug="travel", story_id="story_002", live_text="Live", folder="post")
+        rows = reels.post_items(self.ws, items, schedule, [(datetime.now(jobs.VN), post)], snap, country.get(self.ws))
+        self.assertEqual([(r["sid"], r["state"]) for r in rows],
+                         [("story_001", "planned"), ("story_002", "posted"), ("story_003", "ready")])
+        self.assertEqual(rows[1]["caption"], "Live")
+        self.assertIn("reel-empty", reels.cover(self.ws, "story_001"))
+
+    def test_week_only_local_published_posts(self):
+        from studio_catalog import week_posts
+        now = datetime(2026, 1, 10, 9, tzinfo=jobs.VN)
+        snapshot = data.snapshot(self.root)
+        base = dict(workspace=str(self.ws.resolve()), source="sstorytool", status="posted", posted_at=str(now))
+        snapshot.posts.extend([dict(base, posted_at=str(now - timedelta(seconds=seconds)))
+                               for seconds in (604800, 604801, -1, 0)])
+        snapshot.posts.extend([dict(base, status="failed"), dict(base, workspace="elsewhere"),
+                               dict(base, source="other"), dict(base, posted_at=None)])
+        self.assertEqual([t for t, _ in week_posts(snapshot, self.ws, now)], [now, now - timedelta(days=7)])
+
+    def test_multi_profile_batch_dispatch_once(self):
+        import shutil
+        from datetime import datetime
+        from studio_catalog import slots
+
+        pages = []
+        for uid in ("1", "2"):
+            slug = "page-" + uid
+            page = dict(self.meta, slug=slug, fb_uid=uid, page_id=uid, url="https://example.org/" + uid,
+                        chrome_profile={"ixbrowser_id": int(uid)})
+            pages.append(page)
+            self.write(self.root / "pages" / slug / "page.json", page)
+        self.write(self.root / "config/page-allowlist.json", {p["slug"]: p["fb_uid"] for p in pages})
+        self.assign_pages(pages)
+        self.write(self.root / "config/profiles.json", {"accounts": [
+            dict(fb_uid=uid, browser="ixbrowser", ixbrowser_id=int(uid)) for uid in ("1", "2")
+        ]})
+        shutil.copytree(self.video.parent, self.ws / "story_002")
+        (self.ws / "story_002/video.mp4").write_bytes(b"second")
+        start = datetime(2026, 1, 1, 10, tzinfo=jobs.VN)
+        batch = []
+        for n, (slug, at) in enumerate(slots(start, 15, pages, 2, 3, 1, []), 1):
+            job = jobs.prepare(self.root, self.ws, f"story_{n:03}", slug, "reel", "caption", at, True)
+            job["batch_profile"] = jobs.profile_key(pages[n - 1])
+            batch.append(job)
+        dispatched = []
+
+        def fake_manager(root, args, *, gate, payload, timeout=1800):
+            self.assertTrue(gate)
+            if args[0] == "check":
+                return
+            self.assertEqual(args[0], "post")
+            self.assertTrue(jobs.approved(self.db, payload))
+            dispatched.append((payload["sid"], payload["slug"], payload["batch_profile"]))
+            self.write(root / "pages" / payload["slug"] / "posts" / ("studio-" + payload["id"]) / "post.json",
+                       dict(source="sstorytool", story_id=payload["sid"], digest=payload["digest"],
+                            status="posted", verified=True))
+
+        with patch("studio_data.run", side_effect=fake_manager):
+            jobs.approve_many(self.db, self.root, batch, start.timestamp() - 60)
+            for job in batch:
+                with patch("studio_jobs.time.time", return_value=job["at"]):
+                    jobs.tick(self.db, self.root)
+                    jobs.tick(self.db, self.root)
+        self.assertEqual(dispatched, [
+            ("story_001", "page-1", "ixbrowser:1"), ("story_002", "page-2", "ixbrowser:2"),
+        ])
+        self.assertEqual([j["state"] for j in jobs.list_jobs(self.db)], ["sent", "sent"])
+
+    def test_page_profile_mapping_and_approval_binding(self):
+        from studio_catalog import profiles
+
+        original = dict(self.meta, chrome_profile={"ixbrowser_id": 7})
+        self.write(self.page / "page.json", original)
+        snap = data.snapshot(self.root)
+        snap.accounts["1"].update(browser="ixbrowser", ixbrowser_id="7")
+        snap.pages["disabled"] = dict(snap.pages["travel"], autopost=False)
+        snap.pages["other"] = dict(snap.pages["travel"], chrome_profile={"ixbrowser_id": 8})
+        self.assertEqual(profiles(snap)["ixbrowser:7"]["pages"], ["travel"])
+        job = dict(self.job, batch_profile="ixbrowser:7")
+        jobs.check(self.root, job)
+        for change in ({"autopost": False}, {"chrome_profile": {"ixbrowser_id": 11}}):
+            self.write(self.page / "page.json", dict(original, **change))
+            with self.assertRaisesRegex(ValueError, "Autopost"):
+                jobs.check(self.root, job)
+
+    def test_real_post_replaces_planned_time_for_quota(self):
+        from studio_catalog import reservations
+
+        snap = data.snapshot(self.root)
+        snap.posts.append(dict(slug="travel", folder="studio-" + self.job["id"], status="posted",
+                               posted_at="2026-02-15 10:05:00"))
+        reserved = reservations(snap, [dict(self.job, state="sent")])
+        self.assertEqual(len(reserved), 1)
+        self.assertNotEqual(reserved[0]["at"], self.job["at"])

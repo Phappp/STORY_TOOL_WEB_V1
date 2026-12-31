@@ -9,6 +9,7 @@ import grid_actions as ga
 import grid_pipeline as pipeline
 import grid_runner as gr
 import stories
+import workspace_country as country
 
 INTERVAL = 5
 
@@ -63,6 +64,7 @@ class Utilities:
         self.report = {}
         self.inputs = self.photos = None
         self.revision = 0
+        self.draft_mode = False
         self.auto_ids = []
         self.pipeline = {}
 
@@ -95,7 +97,11 @@ class Utilities:
 
     def status(self, root):
         report = self.report if root == self.root else {}
-        return dict(report, available=self.thread is not None, enabled=enabled(root), interval=INTERVAL,
+        workspace = country.get(root)
+        prefs = ga.load_prefs(root)
+        return dict(report, available=self.thread is not None, enabled=ga.pipeline_enabled(prefs),
+                    interval=INTERVAL, auto_drafts=prefs.get("auto_drafts") == pipeline.draft_scope(root, workspace),
+                    workspace_paused=not workspace.get("active", True),
                     pipeline=self.pipeline if root == self.root else {})
 
     def tick(self, root, now=None):
@@ -106,19 +112,23 @@ class Utilities:
             self.pipeline = {}
             self.inputs = self.photos = None
             self.root = root
-        if not enabled(root):
+        workspace = country.get(root)
+        prefs = ga.load_prefs(root)
+        if not workspace.get("active", True) or not ga.pipeline_enabled(prefs):
             return
         snap = self.runner.snapshot()
         if snap["paused"]:
             self.report = dict(self.report, paused=True)
             return
+        draft_mode = prefs.get("auto_drafts") == pipeline.draft_scope(root, workspace)
         ids = stories.list_story_ids(root)
         fields = {"story.json", stories.INPUT_FILE, stories.CAPTION_FILE, stories.SEO_FILE}
         inputs = {sid: _stamp(root / sid, fields) for sid in ids}
         photos = {sid: _stamp(root / sid / stories.REFS_DIR) for sid in ids}
         busy = snap["flow_by_root"].get(str(root), {})
         if (
-            inputs == self.inputs
+            draft_mode == self.draft_mode
+            and inputs == self.inputs
             and photos == self.photos
             and not self.report.get("paused")
             and not self.report.get("error")
@@ -139,6 +149,17 @@ class Utilities:
         auto_ids = []
         for sid in ids:
             story = stories.load_story(root, sid)
+            if draft_mode and pipeline.candidate(story) and country.matches(workspace, story):
+                try:
+                    has_source = story.get("source") or (story.get("b0") or {}).get("url")
+                    if sid in busy or sid in snap["inline"]:
+                        report["pending"] += 1
+                    elif has_source or stories.input_text(root, sid).strip():
+                        if pipeline.enroll(root, sid, story["created_at"]):
+                            story = stories.load_story(root, sid)
+                except (OSError, ValueError, stories.WorkspaceError):
+                    report["failed"] += 1
+                    continue
             if pipeline.active(story):
                 auto_ids.append(sid)
             if "b0" in busy.get(sid, {}):
@@ -174,6 +195,7 @@ class Utilities:
                     self.attempts[root, sid] = (token, count + 1, now + (60, 300, 0)[count])
         if inputs != self.inputs or photos != self.photos:
             self.revision += 1
+        self.draft_mode = draft_mode
         self.inputs, self.photos = inputs, photos
         self.auto_ids = auto_ids
         self.report = dict(report, revision=self.revision, total=len(ids))

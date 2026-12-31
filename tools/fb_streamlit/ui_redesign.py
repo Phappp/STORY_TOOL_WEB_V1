@@ -20,7 +20,6 @@ MOCK_UI = os.environ.get("SSTORY_UI_MOCK") == "1"
 VIEW_LABELS = {
     "overview": "Tổng quan",
     "stories": "Stories",
-    "queue": "Hàng đợi",
     "create": "Tạo story",
     "assets": "Media",
     "audio": "Âm thanh",
@@ -41,7 +40,6 @@ VIEW_LABELS = {
 VIEW_LEGACY = {
     "overview": "Tạo bài",
     "stories": "Grid",
-    "queue": "Grid",
     "create": "Tạo bài",
     "assets": "Grid",
     "audio": "Cấu hình",
@@ -237,9 +235,10 @@ def _safe(value) -> str:
 
 
 def page_header(eyebrow: str, title: str, description: str) -> None:
+    from country_ui import heading_text
     st.markdown(
         f"<div class='sst-page-head'><div><p class='sst-eyebrow'>{_safe(eyebrow)}</p>"
-        f"<h1>{_safe(title)}</h1><p>{_safe(description)}</p></div></div>",
+        f"<h1>{_safe(title)}</h1><p>{heading_text(str(description or ''))}</p></div></div>",
         unsafe_allow_html=True,
     )
 
@@ -326,6 +325,8 @@ def sidebar_nav() -> str:
     preexisting_nav = st.session_state.get("nav_page")
     query_view = str(st.query_params.get("view") or "")
     query_page = str(st.query_params.get("page") or "")
+    if query_view == "queue" and not pending:
+        pending = "stories"  # Old bookmarks now point to the automatic pipeline.
     if pending in VIEW_LABELS:
         _set_nav_from_sidebar(pending)
     elif query_view in VIEW_LABELS and pending not in LEGACY_VIEW:
@@ -347,7 +348,12 @@ def sidebar_nav() -> str:
     st.session_state.setdefault("_nav_radio_last", st.session_state["nav_page"])
 
     root = stories.current()
-    ws_name = root.name if root else "Chưa chọn workspace"
+    import workspace_country as country
+    from country_ui import flag_html
+    cfg = country.get(root)
+    ws_name = cfg.get("name") or (root.name if root else "Chưa chọn workspace")
+    ws_icon = flag_html(cfg.get("country")) or "<div class='sst-workspace-icon'></div>"
+    ws_state = "WORKSPACE ĐANG MỞ" if cfg.get("active", True) else "TẠM DỪNG"
     ws_count = len(stories.list_story_ids(root)) if root else 0
     st.sidebar.markdown(
         "<div class='sst-brand'><div class='sst-brand-mark'>S</div><div>"
@@ -366,21 +372,15 @@ def sidebar_nav() -> str:
         )
 
     st.sidebar.markdown(
-        f"<div class='sst-workspace'><div class='sst-workspace-icon'></div><div class='sst-workspace-copy'>"
-        f"<small>WORKSPACE ĐANG MỞ</small><strong title='{_safe(ws_name)}'><span>{_safe(ws_name)}</span> · {ws_count} stories</strong></div><span>›</span></div>",
+        f"<div class='sst-workspace'>{ws_icon}<div class='sst-workspace-copy'>"
+        f"<small>{ws_state}</small><strong title='{_safe(ws_name)}'><span>{_safe(ws_name)}</span> · {ws_count} stories</strong></div><span>›</span></div>",
         unsafe_allow_html=True,
     )
 
-    import grid_actions as ga
-    # The grid stores selection on each story. Worker.waiting counts steps, not stories.
-    selected = ga._queued_ids(root) if root else []
-    st.session_state["sst_selected_stories"] = selected
-    queued = len(selected)
     st.html(f"""<style>
         #stSidebar .st-key-sst_nav_stories button::after {{ content:"{ws_count}"; }}
-        #stSidebar .st-key-sst_nav_queue button::after {{ content:"{queued}"; }}
     </style>""")
-    for group, keys in (("Workspace", ("overview", "stories", "queue")),
+    for group, keys in (("Workspace", ("overview", "stories")),
                         ("Sản xuất", ("create", "assets", "audio", "presets")),
                         ("Facebook", ("accounts", "pages", "calendar", "history")),
                         ("Tự động hóa", ("stock", "auto", "follow", "repost")),
@@ -449,14 +449,11 @@ def render_overview(details=False) -> None:
             f"<b>{title}</b><small>{count}/{total} đã sẵn sàng</small><div class='sst-progress'><i style='width:{progress}%'></i></div></div>"
         )
     pipeline = "".join(pipeline_parts)
-    flow = dict(flow)
-    for sid in st.session_state.get("sst_selected_stories", []):
-        flow.setdefault(sid, {})
     active = "".join(
         f"<div class='sst-list-row'><div><strong>{_safe(sid)}</strong><small>{_safe(' · '.join(steps))}</small></div>"
         + (_status("running", "Đang chạy") if "running" in steps.values() else _status("neutral", "Đang chờ")) + "</div>"
         for sid, steps in list(flow.items())[:4]
-    ) or "<div class='sst-empty'><strong>Hàng đợi trống</strong>Chọn story trong Stories để chạy pipeline.</div>"
+    ) or "<div class='sst-empty'><strong>Không có bước đang chạy</strong>Theo dõi tiến độ B0–B5 trong Stories.</div>"
     recent = "".join(
         f"<div class='sst-list-row'><div><strong>{_safe(row['topic'] or row['id'])}</strong>"
         f"<small>{_safe(row['id'])} · {_safe(row['status'])}</small></div>"
@@ -467,7 +464,7 @@ def render_overview(details=False) -> None:
         title, action = st.columns([4, 1], vertical_alignment="center")
         with title:
             settings_card("Pipeline workspace", f"Tiến độ tổng hợp của {total} story đang mở")
-        nav_button(action, "Hàng đợi ›", "queue", "sst-jobs")
+        nav_button(action, "Stories ›", "stories", "sst-jobs")
         st.markdown(f"<div class='sst-pipeline'>{pipeline}</div>", unsafe_allow_html=True)
     left, right = st.columns([1.3, 1])
     for col, title, note, body in ((left, "Đang xử lý", "Tác vụ của workspace", active),
@@ -477,56 +474,9 @@ def render_overview(details=False) -> None:
             st.markdown(body, unsafe_allow_html=True)
 
 
-def render_queue() -> None:
-    import grid
-    import stories as stories_module
-
-    root = stories_module.current()
-    runner = grid.RUNNER
-    snap = runner.snapshot()
-    mode, action = heading("PIPELINE QUEUE", "Hàng đợi xử lý",
-                           "Theo dõi các bước đang chạy trong workspace. Tạm dừng áp dụng cho mọi workspace.", actions=2)
-    if snap["paused"]:
-        mode.button("Tiếp tục tất cả", on_click=runner.resume, type="primary", use_container_width=True)
-    else:
-        mode.button("Tạm dừng tất cả", on_click=runner.pause, disabled=not snap["busy"], use_container_width=True)
-    nav_button(action, "Mở Stories", "stories", "sst-stories", True)
-    selected = st.session_state.get("sst_selected_stories", [])
-    ws = snap["workspaces"].get(str(root), {})
-    metrics = [("Đang chạy", len(ws.get("running", [])), "amber"), ("Đang chờ", ws.get("waiting", 0), "cyan"),
-               ("Đã xử lý", ws.get("done", 0), "green"), ("Tổng tác vụ", ws.get("total", 0), "neutral")]
-    st.markdown("<div class='sst-metrics'>" + "".join(
-        f"<div class='sst-metric is-{tone}'><span class='sst-metric-label'><i class='sst-dot'></i>{label}</span>"
-        f"<strong class='sst-metric-value'>{value}</strong></div>" for label, value, tone in metrics
-    ) + "</div>", unsafe_allow_html=True)
-    with st.container(border=True):
-        settings_card("Pipeline jobs", root.name if root else "Chưa chọn workspace", f"{len(selected)} story đã xếp hàng")
-        if snap["paused"]:
-            st.warning("Đã tạm dừng. Các bước đang chạy sẽ hoàn tất trước khi dừng.")
-        rows = "".join(
-            f"<div class='sst-list-row'><strong>{_safe(sid)}</strong><span>{_safe(step.upper())}</span>"
-            + (_status("running", "Đang chạy") if state == "running" else _status("neutral", "Đang chờ")) + "</div>"
-            for sid, steps in snap["flow_by_root"].get(str(root), {}).items() for step, state in steps.items()
-        )
-        rows += "".join(
-            f"<div class='sst-list-row'><strong>{_safe(sid)}</strong>{_status('queued', 'Đã xếp hàng')}</div>"
-            for sid in selected if sid not in snap["flow_by_root"].get(str(root), {})
-        )
-        st.markdown(rows or "<div class='sst-empty'><strong>Hàng đợi đang trống</strong>Chọn story và bấm chạy trong Stories.</div>", unsafe_allow_html=True)
-    with st.container(border=True):
-        title, refresh = st.columns([4, 1])
-        with title:
-            settings_card("Log phiên", "20 dòng gần nhất của worker trên máy")
-        refresh.button("Làm mới", use_container_width=True)
-        lines, _ = runner.new_lines(max(0, snap["lines"] - 20))
-        if lines:
-            st.code("\n".join(lines), language=None)
-        else:
-            st.caption("Chưa có log trong phiên.")
-
-
 def render_assets() -> None:
     import stories as stories_module
+    from country_ui import flag_html
 
     root = stories_module.current()
     import audio
@@ -540,9 +490,11 @@ def render_assets() -> None:
     selected = st.segmented_control("Loại media", kinds, default=kinds[0],
                                     key="sst_media_filter", label_visibility="collapsed") or kinds[0]
     assets = []
+    origins = {}
     if root and selected != "Âm thanh":
         for row in stories_module.list_stories(root):
             sid = row["id"]
+            origins[sid] = row["origin"].get("country")
             folder = stories_module.story_dir(root, sid)
             for field, kind in (("image", "Ảnh"), ("video", "Video")):
                 if row[field] and selected in ("Tất cả", kind):
@@ -574,7 +526,9 @@ def render_assets() -> None:
                             st.image(str(path), width="stretch")
                     except (OSError, ValueError):
                         st.warning("Không đọc được file.")
-                    settings_card(path.name, f"{kind} · {source}")
+                    badge = flag_html(origins.get(source)) if kind != "Âm thanh" else ""
+                    st.html(f'<div class="sst-card-head"><div><strong class="ws-item">{badge}{_safe(path.name)}</strong>'
+                            f'<span>{_safe(kind)} · {_safe(source)}</span></div></div>')
 
 
 def catalog_header(title, description, label, key):
@@ -604,8 +558,9 @@ def catalog_rows(items):
 
 
 def settings_card(title, subtitle, badge=""):
+    from country_ui import heading_text
     st.markdown(f"<div class='sst-card-head'><div><strong>{_safe(title)}</strong>"
-                f"<span>{_safe(subtitle)}</span></div>{_status('done', badge) if badge else ''}</div>",
+                f"<span>{heading_text(str(subtitle or ''))}</span></div>{_status('done', badge) if badge else ''}</div>",
                 unsafe_allow_html=True)
 
 

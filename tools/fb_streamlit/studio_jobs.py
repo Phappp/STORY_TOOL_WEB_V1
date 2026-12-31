@@ -13,6 +13,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import stories
+import workspace_country as country
+import studio_cta as cta
 import studio_data as data
 
 VN = timezone(timedelta(hours=7))
@@ -28,31 +30,33 @@ STATES = {
 }
 
 
-def reel_readiness(workspace, sid: str) -> tuple[bool, str]:
+def reel_readiness(workspace, sid: str, *, story=None, require_blog=None) -> tuple[bool, str]:
     """Kiểm tra gói nội dung tối thiểu mà Facebook Reel nhận được.
 
     B3 không được gửi vào payload Facebook, nhưng vẫn là một phần bắt buộc của gói
     StoryTool hoàn tất. Nhờ vậy trạng thái hoàn tất trong Studio đồng nhất với pipeline.
     """
     try:
-        folder = stories.story_dir(Path(workspace), sid)
-        states = stories.states(Path(workspace), sid)
-        checks = (
-            ("B1", stories.step_text(workspace, sid, "b1")),
-            ("B2", stories.image_of(workspace, sid)),
-            ("B3", stories.step_text(workspace, sid, "b3")),
-            ("B4", stories.video_of(workspace, sid)),
-        )
+        workspace = Path(workspace)
+        folder = stories.story_dir(workspace, sid)
+        if story is None:
+            story = stories.load_story(workspace, sid)
+        if story.get("_corrupt"):
+            return False, "Không đọc được story.json."
+        for step in ("b1", "b2", "b3"):
+            if stories.step_state(story, folder, step) != stories.DONE:
+                return False, f"{step.upper()} chưa hoàn tất."
+            if step != "b2" and not stories.step_text(workspace, sid, step).strip():
+                return False, f"Thiếu {step.upper()}."
+        for label, media in (("B2", stories.image_of(workspace, sid)), ("B4", stories.video_of(workspace, sid))):
+            if not media or not data.visible(media, folder) or not media.stat().st_size:
+                return False, f"Thiếu {label}."
+        if require_blog is None:
+            require_blog = bool(cta.choices(workspace))
+        if require_blog and not cta.blog_link(story):
+            return False, "Thiếu link blog B5 cho bình luận CTA."
     except (OSError, ValueError, stories.WorkspaceError):
         return False, "Không đọc được story."
-    for step in ("b1", "b2", "b3"):
-        if states.get(step) != stories.DONE:
-            return False, f"{step.upper()} chưa hoàn tất."
-    for label, value in checks:
-        if not value or (hasattr(value, "is_file") and (not value.is_file() or value.stat().st_size <= 0)):
-            return False, f"Thiếu {label}."
-    if not folder.is_dir():
-        return False, "Thiếu thư mục story."
     return True, ""
 
 
@@ -79,9 +83,13 @@ def content(ws, sid, kind, caption):
     return str(media), digest(media)
 
 
-def prepare(root, ws, sid, slug, kind, caption, at, ai, *, comment="", link="", repost=""):
+def prepare(root, ws, sid, slug, kind, caption, at, ai, *, comment=None, link="", repost="", cta_pool=None):
     p = data.page(root, slug)
     media, fingerprint = content(ws, sid, kind, caption)
+    origin = country.post_scope(ws, sid, p)
+    automatic = comment is None
+    if automatic:
+        comment = cta.comment(ws, sid, remaining=cta_pool)
     if link and not comment.strip():
         raise ValueError("Nhập bình luận đầu tiên để theo dõi và gắn link.")
     if len(comment.split()) > 1000:
@@ -92,6 +100,7 @@ def prepare(root, ws, sid, slug, kind, caption, at, ai, *, comment="", link="", 
         "id": uuid.uuid4().hex,
         "state": "draft",
         "manager": str(root.resolve()),
+        "origin": origin,
         "workspace": str(ws.resolve()),
         "sid": sid,
         "slug": slug,
@@ -106,6 +115,7 @@ def prepare(root, ws, sid, slug, kind, caption, at, ai, *, comment="", link="", 
         "media": media,
         "source": "sstorytool",
         "comment": comment.strip(),
+        "auto_cta": automatic and bool(comment),
         "link": link,
         "repost": repost,
         "digest": fingerprint,
@@ -149,10 +159,25 @@ def repost_reason(s, p, root=None):
     return ""
 
 
+def profile_key(page):
+    """Bind batch slots to the browser profile as well as the Facebook owner."""
+    browser = page.get("chrome_profile") or {}
+    for provider in ("ixbrowser", "gpm"):
+        if browser.get(provider + "_id"):
+            return provider + ":" + str(browser[provider + "_id"])
+    return "account:" + str(page["fb_uid"])
+
+
 def check(root, job):
     if not re.fullmatch("[0-9a-f]{32}", job["id"]):
         raise ValueError("Mã lịch không hợp lệ.")
     p = data.page(root, job["slug"])
+    if job.get("batch_profile") and (
+        job["batch_profile"] != profile_key(p)
+        or p.get("autopost") is False
+        or p.get("publish_block_reason")
+    ):
+        raise ValueError("Hồ sơ hoặc quyền Autopost của Trang đã thay đổi. Hãy lập lại lịch.")
     if (str(root.resolve()), p["fb_uid"], p.get("page_id"), p["url"]) != (
         job["manager"],
         job["owner"],
@@ -165,9 +190,13 @@ def check(root, job):
     if job.get("kind") != "reel":
         raise ValueError("StoryTool chỉ cho AutoPost nhận B4 dưới dạng Reel.")
     ws = Path(job["workspace"])
-    ready, reason = reel_readiness(ws, job["sid"])
+    if job.get("origin") != country.post_scope(ws, job["sid"], p):
+        raise ValueError("Liên kết workspace đã thay đổi. Vui lòng lập lịch mới.")
+    ready, reason = reel_readiness(ws, job["sid"], require_blog=bool(job.get("auto_cta")))
     if not ready:
         raise ValueError(f"Story chưa đủ gói Reel để AutoPost: {reason}")
+    if job.get("auto_cta"):
+        cta.validate(ws, job["sid"], job["comment"])
     if content(ws, job["sid"], job["kind"], job["caption"]) != (job["media"], job["digest"]):
         raise ValueError("Nội dung đã thay đổi. Cần duyệt lại.")
     if job["kind"] != "reel":
@@ -178,6 +207,7 @@ def check(root, job):
         original = data.story_post(root, job["slug"], job["repost"])
         if (
             original.get("status") != "posted"
+            or not country.post_allowed(original, p)
             or not original.get("verified")
             or original.get("story_id") != job["sid"]
             or original.get("workspace") != job["workspace"]
@@ -332,13 +362,18 @@ def tick(path, root):
         return
     job = claim(path, time.time(), root)
     if not job:
-        return
+        from studio_daily import claim_due
+        job = claim_due(path, root, time.time())
+        if not job:
+            return
     state = "blocked"
     try:
         check(root, job)
         validate_source(root, job)
         if time.time() > job["at"] + 60:
             return finish(path, job["id"], "missed")
+        if job.get("auto_cta"):
+            cta.persist(Path(job["workspace"]), job["sid"], job["comment"])
         state = "review"
         data.run(root, ["post", str(path.resolve())], gate=True, payload=job)
         if not reconcile(path, root, job):

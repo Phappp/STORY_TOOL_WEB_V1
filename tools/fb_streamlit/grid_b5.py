@@ -90,7 +90,7 @@ class Ticket:
             if (
                 not cfg.get("automatic")
                 or stories.current() != root
-                or ga.load_prefs(root).get("auto_tools", True) is not True
+                or not ga.pipeline_enabled(ga.load_prefs(root))
                 or story.get("auto_run") != self.queued_at
                 or story.get("status") != "draft"
             ):

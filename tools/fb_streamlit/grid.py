@@ -22,6 +22,7 @@ import grid_utilities
 import news_runner as news
 import providers as prov
 import stories
+import workspace_country as country
 import web_publisher as wp
 
 def _dbg(msg: str) -> None:
@@ -469,6 +470,7 @@ def rows_for(ctx: ga.Ctx) -> list[dict]:
     # P25b: bộ tiếng + số giây là của CẢ workspace, danh sách file cũng vậy — đọc MỘT lần cho cả
     # lượt dựng hàng trăm hàng, từng hàng chỉ việc tra id bài ra tên file sẽ dùng.
     aud = ga.audio_setup(ctx.root)
+    workspace = country.get(ctx.root)
     for sid in stories.list_story_ids(ctx.root):
         story = stories.load_story(ctx.root, sid)
         summary = stories.story_summary(ctx.root, sid, story=story)
@@ -494,6 +496,8 @@ def rows_for(ctx: ga.Ctx) -> list[dict]:
         if b4 == stories.MISSING:
             detail["b4"] = "story.json ghi đã có video nhưng folder không còn file `video.*`"
         fb_ready, fb_reason = _facebook_reel_readiness(story, sid, states, b4)
+        if not country.matches(workspace, story):
+            fb_ready, fb_reason = False, "Story không thuộc workspace này."
         corrupt = str(story.get("_corrupt") or "")
         if corrupt:
             detail["b0"] = "story.json hỏng, đọc không được — coi như bài chưa chạy gì; lần lưu tới sẽ dời file cũ sang story.bad-…"
@@ -502,6 +506,9 @@ def rows_for(ctx: ga.Ctx) -> list[dict]:
         # việc mà bấm vào sẽ bị từ chối. P46a: bài thiếu ảnh B2 mà có ảnh B0 vẫn ghép được (nút chính
         # gửi `image_from: "auto"` -> server lấy ảnh B0), nên nhãn phải BẬT chứ không nói "chưa có ảnh B2".
         aud_label, aud_ready = ga.audio_label(aud, sid, bool(summary["image"]), has_b0=bool(b0refs))
+        recorded = story.get("b4") or {}
+        if aud_ready and recorded.get("audio") in {f.name for f in aud["files"]}:
+            aud_label = f"{recorded['audio']} · {recorded.get('audio_seconds') or aud['seconds']} s"
         aud_ok = ga.audio_ok(aud)  # P45a: âm thanh sẵn sàng — ô ghép B0 dùng được cả khi thiếu ảnh B2
         # P25b: "có gì để ghi đè" = folder THẬT SỰ còn file video VÀ nó do anh tải tay.
         # `video_meta` rỗng đúng khi file không còn nên dùng nó làm cờ — đừng bắt JS thuộc lại chữ
@@ -518,6 +525,7 @@ def rows_for(ctx: ga.Ctx) -> list[dict]:
             "id": sid,
             "topic": summary["topic"],
             "status": summary["status"],
+            "country": (story.get("origin") or {}).get("country", ""),
             "link": summary["link"],
             "source": str(story.get("source") or ""),
             "has_input": summary["has_input"],
@@ -553,7 +561,7 @@ def rows_for(ctx: ga.Ctx) -> list[dict]:
             "b2ref": ga.b2_ref_hint(story, kinds),
             "bucket": "error" if corrupt else ga.bucket(states),  # bài không đọc được story.json là việc phải xử lý, không phải "chờ"
             "queued": bool(story.get("queued")),
-            "auto_candidate": story.get("created_at") if grid_pipeline.candidate(story) else None,
+            "auto_candidate": story.get("created_at") if grid_pipeline.candidate(story) and country.matches(workspace, story) else None,
             "auto_step": auto_step,
             "auto_review": bool(auto_step and auto_step in (story.get("auto_attempts") or {})),
             "queued_at": float(story.get("queued_at") or 0),
@@ -596,8 +604,15 @@ def _executor(event: dict, root: Path) -> list[str]:
         conn.close()
 
 
-RUNNER = gr.Runner(_executor)
-UTILITIES = grid_utilities.Utilities(RUNNER)
+@st.cache_resource
+def _pipeline_workers():
+    # Streamlit can reimport grid on a source change while daemon threads live on.
+    # Keep one provider-slot table and one watcher across reruns and browser tabs.
+    runner = gr.Runner(_executor)
+    return runner, grid_utilities.Utilities(runner)
+
+
+RUNNER, UTILITIES = _pipeline_workers()
 
 
 def start_inline(sid: str, root=None) -> str:
@@ -751,20 +766,11 @@ def _after(ctx: ga.Ctx, event: dict) -> ga.Outcome:
         return out
     if src == "pipeline_drafts":
         from studio_ui import local_server
-        selected = event.get("drafts")
-        if (not local_server() or not isinstance(selected, dict) or stories.current() != ctx.root
-                or event.get("workspace") != str(ctx.root) or not grid_pipeline.enabled(ctx.root)
-                or event.get("version") != grid_b5.config(ctx.root).get("version", "")):
+        if not local_server() or event.get("workspace") != str(ctx.root) or event.get("all") is not True:
             return ga.Outcome()
-        added = 0
-        for sid in stories.list_story_ids(ctx.root):
-            if selected.get(sid):
-                try:
-                    added += grid_pipeline.enroll(ctx.root, sid, selected[sid])
-                except (stories.WorkspaceError, OSError, ValueError):
-                    continue
+        error = grid_pipeline.enable_drafts(ctx.root, event.get("version"))
         UTILITIES.wake.set()
-        out = ga.Outcome(lines=[f"Đã thêm {added} bản nháp vào hàng đợi tự động."])
+        out = ga.Outcome(lines=[error or "Đã bật tự động xử lý bản nháp cho workspace."])
         _collect(out, event)
         return out
     if src == "b5_config":
@@ -798,9 +804,7 @@ def _after(ctx: ga.Ctx, event: dict) -> ga.Outcome:
     if src == "auto_tools":
         if not UTILITIES.thread or stories.current() != ctx.root or event.get("workspace") != str(ctx.root):
             return ga.Outcome()
-        prefs = ga.load_prefs(ctx.root)
-        prefs["auto_tools"] = bool(event.get("on"))
-        error = ga.save_prefs(ctx.root, prefs)
+        error = ga.set_pipeline_enabled(ctx.root, event.get("on") is True)
         if error:
             _push([error])
         UTILITIES.wake.set()
@@ -870,6 +874,7 @@ def _build_audio_payload(audio_setup: dict) -> dict:
     files = audio_setup.get("files") or []
     urls = [media_url(str(f), "audio", "audio") for f in files]
     return {"collection": str(audio_setup.get("collection") or ""),
+            "shuffle": bool(audio_setup.get("shuffle")),
             "seconds": int(audio_setup.get("seconds") or 0),
             "files": [f.name for f in files],
             "urls": urls}
@@ -1023,7 +1028,7 @@ def _io(ctx: ga.Ctx, event: dict) -> ga.Outcome:
             if out.io.get("digest"):  # chỉ đổi sau khi tạo thật — file lỗi thì lần bấm kế vẫn được thử lại
                 st.session_state[CSV_DONE_KEY] = out.io["digest"]
             if UTILITIES.enroll(ctx.root, ids):
-                out.io["line"] = f"Đã thêm {len(ids)} story vào hàng đợi tự động."
+                out.io["line"] = f"Đã thêm {len(ids)} story vào luồng B0–B5."
                 out.io["automatic"] = True
             else:
                 out.b0_ids = ids
@@ -1166,9 +1171,14 @@ def workspace_choices(ctx: ga.Ctx, snap: dict | None = None) -> dict:
     """
     me = str(ctx.root)
     info = ((snap or {}).get("workspaces") or {}).get(me) or {}
-    items = [{"path": str(w["path"]), "name": str(w.get("name") or Path(w["path"]).name),
-              "current": str(w["path"]) == me} for w in stories.recents()]
-    return {"current": me, "busy": bool(info.get("busy")), "items": items}
+    doc = country.registry()
+    items = []
+    for w in stories.recents():
+        cfg = country.get(w["path"], doc)
+        items.append({"path": str(w["path"]), "name": cfg.get("name") or w.get("name") or Path(w["path"]).name,
+                      "country": cfg.get("country", ""), "current": str(w["path"]) == me})
+    return {"current": me, "busy": bool(info.get("busy")), "items": items,
+            "flags": {w["country"]: country.icon(w["country"]) for w in items if w["country"]}}
 
 
 def render_component(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict], snap: dict | None = None) -> bool:
@@ -1272,7 +1282,7 @@ def _short_link(link: str) -> str:
 
 def summary_line(all_rows: list[dict]) -> str:
     c = ga.count_buckets(all_rows)
-    return (f"Tổng {c['total']} bài · hàng đợi {c['queued']} · chờ {c['waiting']} · "
+    return (f"Tổng {c['total']} bài · chờ {c['waiting']} · "
             f"đang chạy {c['running']} · lỗi {c['error']} · xong {c['done']}"
             + (f" · B0 lỗi {c['b0_error']}" if c["b0_error"] else ""))
 
@@ -1302,7 +1312,7 @@ def render_native(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict] | None = N
         st.info("Workspace này chưa có story nào (hoặc bộ lọc đang che hết) — mở trang Tạo bài, hoặc vào Cấu hình ▸ Workspace chọn folder khác.")
         return
     st.dataframe(
-        [{"#": r["queue_pos"] or "", "story": r["id"], "nguồn": _short_link(r["source"]) or "—",
+        [{"story": r["id"], "nguồn": _short_link(r["source"]) or "—",
           "B0 B1 B2 B3 B4": " ".join(f"{step.upper()} {STATE_GLYPH.get(state_of(r, step), '?')}" for step in GRID_STEPS),
           "ảnh": "có" if r["image"] else "—", "video": r["video"] or "—", "status": r["status"],
           "Link": _short_link(r["link"]) or "—"}
@@ -1322,7 +1332,7 @@ def render_native(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict] | None = N
     labels = {r["id"]: row_label(r) for r in rows}
     sid = st.selectbox("Bài để xem nội dung file", ids, format_func=lambda i: labels[i], key="native_pick")
     copy_blocks(ctx, sid)
-    st.caption("Bảng này chỉ để đọc. Bấm chạy, hàng đợi, sửa link đều làm ở Grid (component) hoặc trang Tạo bài.")
+    st.caption("Bảng này chỉ để đọc. Mở Stories để quản lý B0–B5.")
     if st.button("↩ Về Grid (component)", key="native_back",
                  help="Trở lại lưới có màu và bấm được từng ô — bảng chẩn đoán không có nút chạy."):
         st.session_state["grid_mode_pending"] = MODE_COMPONENT
@@ -1468,9 +1478,13 @@ def _body(ctx: ga.Ctx) -> None:
     # vô điều kiện TRƯỚC component: số phần tử đứng trước grid mà đổi là Streamlit thay node
     # component -> iframe lưới bị gỡ và dựng lại, thành cú loé trắng ~1 giây ngay sau ＋/⚡/▶.
     with st.container():
-        if snap["busy"] or snap.get("paused"):
+        # The component owns the workspace switch. Keep the global runner
+        # controls only for the fallback table or a pre-existing global pause.
+        if snap.get("paused") or (snap["busy"] and (
+            not UTILITIES.thread or st.session_state.get("grid_mode", MODE_COMPONENT) != MODE_COMPONENT
+        )):
             flow_bar(snap)
-        elif was_busy:
+        elif was_busy and not snap["busy"]:
             st.caption(runner_line(snap))  # luồng nền vừa cạn -> nói một câu cho biết đã xong bao nhiêu bài
         show_log()
         if choice != ga.FILTERS[0]:

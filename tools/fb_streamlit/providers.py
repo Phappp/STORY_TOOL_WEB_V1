@@ -326,6 +326,16 @@ def _codex_login_state(home=None) -> tuple:
     return _login_verdict(proc.returncode, ((proc.stdout or "") + (proc.stderr or "")).strip())
 
 
+def _check_codex_limit(proc):
+    if proc.returncode == 0:
+        return
+    message = (proc.stderr or "") + "\n" + (proc.stdout or "")
+    if "hit your usage limit" in message.lower():
+        reset = re.search(r"try again at ([^\r\n]{1,64})", message, re.I)
+        hint = f" Thử lại lúc {reset[1].rstrip('.')}." if reset else ""
+        raise ProviderError("Codex CLI đã hết hạn mức." + hint)
+
+
 def _codex_chat(prompt: str, system: str, home=None) -> str:
     full_prompt = prompt if not system else f"{system}\n\n{prompt}"
     binary = _codex_bin()
@@ -339,16 +349,37 @@ def _codex_chat(prompt: str, system: str, home=None) -> str:
                               env=_codex_child_env(home))
     except subprocess.TimeoutExpired as exc:
         raise ProviderError("Codex CLI chạy quá 15 phút.") from exc
-    if out_file.exists():
-        return out_file.read_text(encoding="utf-8", errors="replace").strip()
+    _check_codex_limit(proc)
     if proc.returncode != 0:
         raise ProviderError(f"Codex CLI exit {proc.returncode} (nhà {Path(home) if home else codex_home()}): "
                             f"{(proc.stderr or proc.stdout)[-400:]}")
-    return (proc.stdout or "").strip()
+    text = out_file.read_text(encoding="utf-8", errors="replace") if out_file.exists() else proc.stdout
+    if not (text or "").strip():
+        raise ProviderError("Codex CLI trả về nội dung trống.")
+    return text.strip()
+
+
+def _codex_image_for_run(gen_root: Path, stdout: str) -> Path | None:
+    """Only accept images belonging to the thread launched by this invocation."""
+    thread_ids = set()
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "thread.started":
+            thread_id = event.get("thread_id")
+            if isinstance(thread_id, str) and re.fullmatch(r"[A-Za-z0-9_-]+", thread_id):
+                thread_ids.add(thread_id)
+    if len(thread_ids) != 1:
+        return None
+    folder = gen_root / thread_ids.pop()
+    files = [f for f in folder.glob("*.png") if f.is_file() and f.stat().st_size]
+    return max(files, key=lambda f: f.stat().st_mtime_ns, default=None)
 
 
 def codex_generate_image(prompt_text: str, ref_files=(), timeout: int = 900, home=None) -> Path:
-    """Codex CLI imagegen: ảnh được CLI tự lưu vào `<home>/generated_images`, tool đọc file mới nhất sau lúc gọi.
+    """Chỉ nhận ảnh trong thư mục phiên mà Codex CLI trả về cho lần chạy này.
 
     Hai điều học từ lúc Codex không có imagegen mà tool vẫn nói chung chung:
     - phải GIỮ lời cuối của CLI (`--output-last-message`) — model trả "tôi không có công cụ tạo ảnh"
@@ -358,7 +389,6 @@ def codex_generate_image(prompt_text: str, ref_files=(), timeout: int = 900, hom
     """
     exe = _codex_bin()
     gen_root = (Path(home) if home else codex_home()) / "generated_images"
-    start = time.time()
     full = (
         "Generate an image based on this description using your image generation capability. "
         "If a reference image is attached, transform it according to the description. "
@@ -367,7 +397,7 @@ def codex_generate_image(prompt_text: str, ref_files=(), timeout: int = 900, hom
     workdir = Path(tempfile.mkdtemp(prefix="codex_img_"))
 
     def attempt(refs):
-        cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "workspace-write",
+        cmd = [exe, "exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
                "--output-last-message", str(workdir / "last_message.txt")]
         for rf in refs:
             cmd += ["-i", str(rf)]
@@ -379,33 +409,23 @@ def codex_generate_image(prompt_text: str, ref_files=(), timeout: int = 900, hom
         except subprocess.TimeoutExpired as exc:
             raise ProviderError(f"Codex imagegen chạy quá {timeout} giây — đây là lỗi thời gian, "
                                 f"đáng được thử lại, không phải provider hết cửa tạo ảnh.") from exc
-        candidates = []
-        if gen_root.exists():
-            for f in gen_root.rglob("*.png"):
-                try:
-                    if f.stat().st_mtime >= start - 2:
-                        candidates.append(f)
-                except OSError:
-                    continue
-        out = (proc.stdout or "") + (proc.stderr or "")
-        if candidates:
-            return max(candidates, key=lambda f: f.stat().st_mtime), proc.returncode, out
-        for m in reversed(re.findall(r"[A-Za-z]:[^\s\"'<>|]*\.png", out)):
-            pth = Path(m)
-            if pth.exists():
-                return pth, proc.returncode, out
+        image = _codex_image_for_run(gen_root, proc.stdout or "")
+        if image:
+            return image, proc.returncode, ""
+        _check_codex_limit(proc)
         last = workdir / "last_message.txt"
-        reply = (last.read_text(encoding="utf-8", errors="replace").strip() if last.exists() else "") or out.strip()
+        reply = (last.read_text(encoding="utf-8", errors="replace").strip() if last.exists() else "") or (proc.stderr or "").strip()
         return None, proc.returncode, reply
 
     refs = [r for r in ref_files if Path(r).exists()]
     src, rc, reply = attempt(refs)
-    if src is None and refs and rc == 0:
+    retried = src is None and bool(refs) and rc == 0
+    if retried:
         src, rc, reply = attempt([])
     if src is None:
         raise ImageCapabilityError(
             f"Codex CLI không để lại file ảnh nào (exit {rc}"
-            + (", đã thử lại bỏ reference" if refs else "")
+            + (", đã thử lại bỏ reference" if retried else "")
             + f"). Lời cuối của CLI: «{str(reply)[-300:].strip()}»")
     return src
 

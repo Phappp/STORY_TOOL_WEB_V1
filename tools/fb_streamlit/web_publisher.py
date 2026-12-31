@@ -19,6 +19,7 @@ from difflib import SequenceMatcher
 
 import formats
 import stories
+import workspace_country as country
 
 DEFAULT_SITE = 'https://usnewspv247.danhngon.pro'
 ADMIN_URL = DEFAULT_SITE + '/admin/posts'
@@ -693,6 +694,7 @@ def republish(root: Path, sid: str, *, site: str = DEFAULT_SITE, on_stage=None, 
     site = normalized_site(site)
     _stage(on_stage, 'Lưu link cũ vào history', 3)
     story = stories.load_story(root, sid)
+    country.check_story(root, story)
     old_link = story.get('link') or ''
     if not old_link:
         raise PublishError(f'{sid}: chưa có link nào để đăng lại — dùng Đăng mới (webpub_start).')
@@ -748,6 +750,7 @@ def publish_one(root: Path, sid: str, *, headed: bool = False, site: str = DEFAU
     site = normalized_site(site)
     _stage(on_stage, 'Kiểm tra bài + file B1/B2/B3', 3)
     story = stories.load_story(root, sid)
+    country.check_story(root, story)
     pub = story.get('web_publish') or {}
     if pub.get('state') in ('saving', 'needs_review', 'done'):
         # republishing=True được set bởi republish() ngay trước khi gọi publish_one

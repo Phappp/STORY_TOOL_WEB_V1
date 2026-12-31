@@ -15,8 +15,10 @@ from pathlib import Path
 import paths
 import stories
 import streamlit as st
+import studio_cta as cta
 import studio_data as data
 import studio_jobs as jobs
+import workspace_country as country
 import ui_redesign as ui
 
 
@@ -34,7 +36,9 @@ def start_calendar(file, root):
     def loop():
         while True:
             try:
-                jobs.tick(file, root)
+                # Follow module reloads while Streamlit keeps this worker cached.
+                import studio_jobs as scheduler
+                scheduler.tick(file, root)
             except Exception:
                 logging.getLogger(__name__).exception("Content Studio calendar")
             time.sleep(10)
@@ -61,7 +65,7 @@ def normalize(text):
 def explore():
     items = json.loads(Path(__file__).with_name("studio_features.json").read_text(encoding="utf8"))
     query = normalize(
-        st.text_input("Tìm tính năng hoặc lệnh", placeholder="Ví dụ: Hàng đợi, verify, Kho story")
+        st.text_input("Tìm tính năng hoặc lệnh", placeholder="Ví dụ: Stories, verify, Kho story")
     )
     mode = st.radio(
         "Công cụ",
@@ -84,6 +88,7 @@ def explore():
                     st.session_state["studio_settings_tab"] = {
                         "Providers": "Providers",
                         "Thiết lập website": "Website",
+                        "CTA bình luận": "CTA",
                     }.get(title, "Workspace")
                 if title in ("Khởi tạo bài nháp", "Hẹn giờ từng story", "Bài chữ và bài ảnh"):
                     st.session_state["studio_compose"] = True
@@ -160,7 +165,7 @@ def overview(s, schedule):
             (
                 "Stories",
                 len(current),
-                f"{len(st.session_state.get('sst_selected_stories', []))} bài trong hàng đợi",
+                "Workspace hiện tại",
             ),
             ("Fanpage", f"{sum(p['active'] for p in s.pages.values())}/{len(s.pages)}", "Trong phạm vi"),
             ("Lịch hôm nay", len(day), "Lịch từng story"),
@@ -174,7 +179,7 @@ def overview(s, schedule):
             rows(
                 [
                     (
-                        j["caption"].splitlines()[0],
+                        (country.flag(j.get("origin", {}).get("country")) + " " + j["caption"].splitlines()[0]).strip(),
                         f"{when(j):%H:%M} · {j['name']}",
                         jobs.STATES[j["state"]],
                         "blue",
@@ -192,7 +197,7 @@ def overview(s, schedule):
             rows(
                 [
                     (
-                        p.get("story_id") or p["folder"],
+                        (country.flag(p.get("origin", {}).get("country")) + " " + (p.get("story_id") or p["folder"])).strip(),
                         s.pages[p["slug"]]["name"],
                         f"{views(p):,} xem",
                         "green",
@@ -225,10 +230,12 @@ def overview(s, schedule):
         ui.render_overview(details=True)
 
 
-def page_select(s, key, active=True):
-    options = [k for k, p in s.pages.items() if p["active"] or not active]
+def page_select(s, key, active=True, *, workspace=None):
+    options = [k for k, p in s.pages.items() if (p["active"] or not active)
+               and (workspace is None or country.allowed(workspace, p))]
     if not options:
-        st.info("Chưa có Trang phù hợp. Kiểm tra Tài khoản và Fanpage.")
+        st.info("Kiểm tra quốc gia, trạng thái và Fanpage trong Cấu hình → Workspace."
+                if workspace is not None else "Chưa có Trang phù hợp. Kiểm tra Tài khoản và Fanpage.")
         return None
     return st.selectbox(
         "Fanpage", options, key=key, format_func=lambda k: s.pages[k]["name"] + " · " + k
@@ -238,7 +245,16 @@ def page_select(s, key, active=True):
 @st.dialog("Lập lịch Facebook", width="large")
 def compose(s, old=None, selected=None):
     ws = stories.current()
+    cfg = country.get(ws)
+    if old and not country.allowed(cfg, s.pages.get(old["slug"], {})):
+        return st.warning("Trang cũ không thuộc workspace đang hoạt động. Hãy lập lịch mới.")
     ids = stories.list_story_ids(ws) if ws else []
+    if ws and (not cfg.get("active") or not cfg.get("pages")):
+        return st.info("Để đăng Facebook, hãy bật workspace và liên kết Fanpage trong Cấu hình → Workspace.")
+    if cfg:
+        ids = [sid for sid in ids if country.matches(cfg, stories.load_story(ws, sid))]
+    if selected and selected not in ids:
+        return st.warning("Story đã chọn không thuộc workspace này.")
     if not ids:
         st.info("Workspace chưa có story. Hãy tạo story và hoàn tất caption trước.")
         return
@@ -258,7 +274,7 @@ def compose(s, old=None, selected=None):
     with b:
         if old and s.pages.get(old["slug"], {}).get("active"):
             st.session_state.setdefault("target_" + old["id"], old["slug"])
-        slug = page_select(s, "target_" + (old["id"] if old else "new"))
+        slug = page_select(s, "target_" + (old["id"] if old else "new"), workspace=cfg)
     if not slug:
         return
     kind = "reel"
@@ -271,20 +287,30 @@ def compose(s, old=None, selected=None):
     )
     ai = False
     comment = link = ""
+    use_cta = False
     if kind == "reel":
         video = stories.video_of(ws, sid)
         st.caption("B4 · " + video.name if video else "Chưa có video B4")
-        ai = st.checkbox("Nội dung do AI tạo", value=old["ai"] if old else True)
-        with st.expander("Bình luận và link theo dõi"):
-            comment = st.text_area(
-                "Bình luận đầu tiên", value=(old or {}).get("comment", ""), key="comment_" + sid
+        ai = st.checkbox("Nội dung do AI tạo", value=old["ai"] if old else False)
+        if cta.choices(ws):
+            use_cta = st.checkbox(
+                "Bình luận CTA ngẫu nhiên + link blog B5",
+                value=bool(old.get("auto_cta")) if old else True,
+                key=f"auto_cta_{ws}_{sid}_{(old or {}).get('id', '')}",
             )
-            link = st.text_input(
-                "Link khi đạt ngưỡng",
-                value=(old or {}).get("link", ""),
-                placeholder=stories.load_story(ws, sid).get("link") or "https://",
-                key="link_" + sid,
-            )
+        if use_cta:
+            st.caption("Kiểm tra bình luận trong bản xem trước. Chỉnh danh sách CTA tại Autopost.")
+        else:
+            with st.expander("Bình luận và link theo dõi"):
+                comment = st.text_area(
+                    "Bình luận đầu tiên", value=(old or {}).get("comment", ""), key=f"comment_{ws}_{sid}"
+                )
+                link = st.text_input(
+                    "Link khi đạt ngưỡng",
+                    value=(old or {}).get("link", ""),
+                    placeholder=stories.load_story(ws, sid).get("link") or "https://",
+                    key=f"link_{ws}_{sid}",
+                )
     dt = when(old) if old and old["at"] > time.time() else datetime.now(jobs.VN) + timedelta(minutes=15)
     immediate = st.toggle("Đăng ngay sau khi duyệt", value=bool(old and old.get("immediate")))
     a, b = st.columns(2)
@@ -308,7 +334,7 @@ def compose(s, old=None, selected=None):
             caption,
             stamp,
             ai,
-            comment=comment,
+            comment=None if use_cta else comment,
             link=link.strip(),
             repost=(old or {}).get("repost", ""),
         )
@@ -335,7 +361,7 @@ def connection(page_id):
 
 
 def preview_content(j):
-    st.subheader(j["name"])
+    st.subheader((country.flag(j.get("origin", {}).get("country")) + " " + j["name"]).strip())
     stamp = "Đăng ngay" if j.get("immediate") else f"{when(j):%d/%m/%Y %H:%M} · UTC+7"
     st.caption(f"{j['sid']} · {j['kind']} · {stamp}" + (" · Nhãn AI" if j["ai"] else ""))
     st.text(j["caption"])
@@ -389,6 +415,7 @@ def review(j):
 
 
 def calendar(s, schedule):
+    from country_ui import list_flags
     reload_view, a = ui.heading(
         "FACEBOOK", "Lịch đăng", "Lịch theo từng story · Giờ Việt Nam", actions=2
     )
@@ -417,9 +444,12 @@ def calendar(s, schedule):
     ]
     if not listed:
         st.info("Chưa có lịch phù hợp. Chọn Lập lịch để bắt đầu từ một story.")
+    list_flags(j.get("origin", {}).get("country") for j in listed)
     for j in listed:
-        with st.expander(f"{when(j):%d/%m/%Y · %H:%M}  {j['name']}  ·  {jobs.STATES[j['state']]}"):
-            st.caption(j["workspace"] + " · " + j["sid"] + " · " + j["kind"])
+        code = j.get("origin", {}).get("country", "")
+        with st.expander(f"{when(j):%d/%m/%Y · %H:%M}  {j['name']}  ·  {jobs.STATES[j['state']]}",
+                         key=f"country_{code}_job_{j['id']}"):
+            st.caption(" · ".join(filter(None, [j.get("profile_label"), j["workspace"], j["sid"], j["kind"]])))
             st.text(j["caption"])
             if j.get("note"):
                 st.warning(j["note"])

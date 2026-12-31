@@ -166,6 +166,15 @@ class BlogBioTest(unittest.TestCase):
         self.assertFalse(self.story()["link"])
         self.assertEqual(self.story()["web_publish"]["state"], "needs_review")
 
+    def test_western_europe_public_redirect_is_site_specific(self):
+        site = "https://ctwesterneu.blogbio.app"
+        public = "https://ctwesterneu.flazora.com/blog/test"
+        self.assertEqual(bb.public_url(site, public), public)
+        with self.assertRaises(wp.PublishError):
+            bb.public_url(self.site, public)
+        with self.assertRaises(wp.PublishError):
+            bb.public_url(site, "https://other.flazora.com/blog/test")
+
     def test_forbidden_holds_just_this_site(self):
         self.status = 403
         ticket = self.ticket()

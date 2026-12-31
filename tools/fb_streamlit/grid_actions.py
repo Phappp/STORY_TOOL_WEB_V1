@@ -9,6 +9,7 @@ import csv
 import io
 import json
 import os
+import random
 import re
 import tempfile
 import time
@@ -131,13 +132,28 @@ def load_prefs(root: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+@stories.serialized
 def save_prefs(root: Path, prefs: dict) -> str:
     """Ghi prefs, trả dòng thông báo lỗi để trang Grid hiển thị thay vì crash."""
     try:
-        (Path(root) / PREFS_FILE).write_text(json.dumps(prefs, ensure_ascii=False, indent=2), encoding="utf-8")
+        # A partial read would make the watcher fall back to auto_tools=True during pause.
+        stories._write_text(Path(root) / PREFS_FILE, json.dumps(prefs, ensure_ascii=False, indent=2))
     except OSError as exc:
         return f"Không lưu được prefs grid: {exc}"
     return ""
+
+
+def pipeline_enabled(prefs):
+    return prefs.get("pipeline_enabled", prefs.get("auto_tools", True)) is True
+
+
+@stories.serialized
+def set_pipeline_enabled(root, on):
+    prefs = load_prefs(root)
+    # Retire the old auto_tools switch. Pre-reload watchers in the same Streamlit
+    # process only understand this flag and must stay idle after the upgrade.
+    prefs.update(auto_tools=False, pipeline_enabled=bool(on))
+    return save_prefs(root, prefs)
 
 
 COL_MIN = 30
@@ -291,10 +307,13 @@ def pref_audio(root: Path) -> dict:
     except (TypeError, ValueError):
         secs = AUDIO_SECONDS_DEFAULT
     secs = min(AUDIO_SECONDS_MAX, max(AUDIO_SECONDS_MIN, secs))
-    return {"collection": str(stored.get("collection") or ""), "seconds": secs}
+    result = {"collection": str(stored.get("collection") or ""), "seconds": secs}
+    if stored.get("shuffle") is True:
+        result["shuffle"] = True
+    return result
 
 
-def set_pref_audio(root: Path, collection=None, seconds=None) -> str:
+def set_pref_audio(root: Path, collection=None, seconds=None, *, shuffle=None) -> str:
     """Đổi MỘT nửa vẫn giữ nửa kia; `collection` rỗng = thôi không ghép. Số giây ngoài khoảng bị ép về trần.
 
     Tên bộ sưu tập lưu NGUYÊN VĂN: thư mục có thể bị đổi tên ở ngoài tool, và lần ghép tới phải
@@ -302,6 +321,10 @@ def set_pref_audio(root: Path, collection=None, seconds=None) -> str:
     """
     prefs = load_prefs(root)
     stored = dict(prefs.get("audio")) if isinstance(prefs.get("audio"), dict) else {}
+    if shuffle is True:
+        stored["shuffle"] = True
+    elif shuffle is False:
+        stored.pop("shuffle", None)
     if collection is not None:
         name = str(collection).strip()
         if name:
@@ -338,6 +361,7 @@ def audio_setup(root: Path) -> dict:
         except audio.AudioError:
             missing = True
     return {"ffmpeg": audio.ffmpeg_info(), "collection": stored["collection"],
+            "shuffle": stored.get("shuffle", False),
             "seconds": stored["seconds"], "files": files, "missing": missing}
 
 
@@ -365,11 +389,10 @@ def audio_label(setup: dict, sid: str, has_image: bool, has_b0: bool = False) ->
         return f"bộ “{setup['collection']}” không còn folder", False
     if not setup["files"]:
         return f"bộ “{setup['collection']}” chưa có file tiếng", False
-    if not has_image:
-        if not has_b0:
-            return "bài này chưa có ảnh B2", False
-        # Đủ điều kiện ghép, chỉ là ảnh nguồn sẽ là B0 — nguồn ảnh do nút nói ở dòng tiêu đề của nó.
-        return f"{audio.pick(setup['collection'], sid, setup['files']).name} · {setup['seconds']} s", True
+    if not has_image and not has_b0:
+        return "bài này chưa có ảnh B2", False
+    if setup.get("shuffle"):
+        return f"Ngẫu nhiên · {setup['seconds']} s", True
     return f"{audio.pick(setup['collection'], sid, setup['files']).name} · {setup['seconds']} s", True
 
 
@@ -421,7 +444,9 @@ def merge_b4(ctx: Ctx, sid: str, force: bool = False, audio_name: str = "", seco
         # chỉ dùng khi file vẫn còn trong bộ, mất rồi thì về chọn tất định như chưa từng chọn.
         clip_name, secs = str(prev["audio"]), int(prev.get("audio_seconds") or setup["seconds"])
     else:
-        clip_name, secs = audio.pick(setup["collection"], sid, setup["files"]).name, int(setup["seconds"])
+        track = (random.choice(setup["files"]) if setup.get("shuffle")
+                 else audio.pick(setup["collection"], sid, setup["files"]))
+        clip_name, secs = track.name, int(prev.get("audio_seconds") or setup["seconds"])
     if seconds:
         secs = int(seconds)
     elif not secs:
@@ -495,38 +520,56 @@ def merge_b4(ctx: Ctx, sid: str, force: bool = False, audio_name: str = "", seco
             f"{src_note}{over}"]
 
 
-def b4_queue_audio(ctx: Ctx, audio_name: str, seconds: int) -> list[str]:
+@stories.serialized
+def b4_queue_audio(ctx: Ctx, audio_name: str, seconds: int, *, mode="", remember=False) -> list[str]:
     """P27a: chọn file + giây cho MỌI bài ĐANG trong hàng đợi — ghi vào story.json từng bài (P26c),
     nền ⚡/▶ tự theo. `audio_name` rỗng = KHÔNG chọn file (chỉ đổi giây); `seconds` = 0 = theo prefs
     workspace. Tên file phải có thật trong bộ (server đối chiếu), không nhận đường dẫn từ trình duyệt.
     """
     setup = audio_setup(ctx.root)
+    if mode not in ("", "shuffle", "id", "fixed") or (mode == "fixed" and not audio_name):
+        return ["Chọn cách ghép nhạc hợp lệ."]
     if not setup["collection"]:
-        return ["P27a: workspace chưa chọn bộ sưu tập — chọn trong Cấu hình ▸ Âm thanh."]
+        return ["Chọn bộ nhạc trong Cấu hình → Âm thanh."]
     if not setup["files"]:
-        return [f"P27a: bộ “{setup['collection']}” chưa có file nào."]
+        return [f"Bộ nhạc “{setup['collection']}” đang trống."]
     if audio_name and audio_name not in {f.name for f in setup["files"]}:
-        return [f"P27a: file “{audio_name}” không còn trong bộ “{setup['collection']}”."]
+        return [f"“{audio_name}” không còn trong bộ “{setup['collection']}”."]
     secs = int(seconds or setup["seconds"])
     secs = min(AUDIO_SECONDS_MAX, max(AUDIO_SECONDS_MIN, secs))
     touched = _queued_ids(ctx.root)
+    if remember and mode in ("shuffle", "id"):
+        if error := set_pref_audio(ctx.root, seconds=secs, shuffle=mode == "shuffle"):
+            return [error]
+        if not touched:
+            return ["Đã lưu mặc định âm thanh B4 cho workspace."]
     if not touched:
-        return ["P27a: không có bài nào trong hàng đợi."]
+        return ["Chưa có bài để áp dụng nhạc B4."]
+    tracks = []
     for sid in touched:
         story = stories.load_story(ctx.root, sid)
         block = dict(story.get("b4") or {})
-        if audio_name:
+        if mode == "shuffle":
+            if not tracks:
+                tracks = list(setup["files"])
+                random.shuffle(tracks)
+            block["audio"] = tracks.pop().name
+        elif mode == "id":
+            block["audio"] = audio.pick(setup["collection"], sid, setup["files"]).name
+        elif audio_name:
             block["audio"] = audio_name
         block["audio_seconds"] = secs
         stories.update_story(ctx.root, sid, b4=block)
-    return [f"P27a: chọn “{audio_name or '(theo id)'}” ({secs} s) cho {len(touched)} bài trong hàng đợi."]
+    label = {"shuffle": "Ngẫu nhiên", "id": "Theo ID"}.get(mode, audio_name or "(theo id)")
+    return [f"Nhạc B4 · {label} · {secs} giây · {len(touched)} bài."]
 
 
+@stories.serialized
 def clear_b4_queue_audio(ctx: Ctx) -> list[str]:
     """P27a: bỏ chọn file + giây cho mọi bài trong hàng đợi — các bài trở về mặc định workspace."""
     touched = _queued_ids(ctx.root)
     if not touched:
-        return ["P27a: không có bài nào trong hàng đợi."]
+        return ["Chưa có bài để áp dụng nhạc B4."]
     for sid in touched:
         story = stories.load_story(ctx.root, sid)
         block = dict(story.get("b4") or {})
@@ -535,7 +578,7 @@ def clear_b4_queue_audio(ctx: Ctx) -> list[str]:
         block.pop("audio_collection", None)
         block.pop("audio_from", None)
         stories.update_story(ctx.root, sid, b4=block)
-    return [f"P27a: bỏ chọn cho {len(touched)} bài trong hàng đợi — về mặc định workspace."]
+    return [f"Đã đặt lại nhạc mặc định cho {len(touched)} bài."]
 
 
 def _queued_ids(root: Path) -> list[str]:
@@ -1098,7 +1141,7 @@ def export_zip(ctx: Ctx, raw) -> tuple[str, list[str]]:
 
 
 def export_name(ctx: Ctx, kind: str) -> str:
-    """Tên file export kèm mốc thời gian + tên workspace — hai lần export không đè file cũ.
+    r"""Tên file export kèm mốc thời gian + tên workspace — hai lần export không đè file cũ.
 
     `\w` ở đây là Unicode nên "Bàn ăn" giữ được dấu, chỉ ký tự Windows cấm (\\ / : * ?) bị thay gạch.
     """
@@ -2514,8 +2557,7 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
                 out.lines = [f"{sid}: đã ở trong hàng đợi — vị trí giữ nguyên."]
             else:
                 stories.update_story(ctx.root, sid, queued=True, queued_at=time.time())
-                out.lines, out.touched = [f"{sid}: vào hàng đợi — xếp CUỐI, làm tới bài trước rồi tới nó "
-                                          f"(bấm ⚡ Chạy hàng đợi)."], [sid]
+                out.lines, out.touched = [f"{sid}: xếp CUỐI hàng đợi thủ công."], [sid]
         elif source == "queue_remove":
             stories.update_story(ctx.root, sid, queued=False, queued_at=None)
             import news_runner as nr
@@ -2551,7 +2593,7 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
                         skipped += 1
                 out.lines.append(f"Đã xếp {added} bài vào CUỐI hàng đợi"
                                  + (f" — {skipped} bài đã ở trong hàng đợi/bỏ qua." if skipped else
-                                    " (bấm ⚡ Chạy hàng đợi)."))
+                                    " thủ công."))
                 out.touched = ids
             else:
                 removed = 0
@@ -2638,6 +2680,12 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             block["link"] = url
             stories.update_story(ctx.root, sid, b4=block)
             out.lines, out.touched = [f"{sid}: link video B4 = {url or '(trống)'}."], [sid]
+        elif source in ("b4_queue_audio", "b4_queue_audio_clear") and (
+            event.get("workspace", str(ctx.root)) != str(ctx.root)
+            or event.get("collection", pref_audio(ctx.root)["collection"]) != pref_audio(ctx.root)["collection"]
+            or ("ids" in event and sorted(event["ids"]) != sorted(_queued_ids(ctx.root)))
+        ):
+            out.lines = ["Danh sách bài hoặc bộ nhạc đã thay đổi. Mở lại Âm thanh để chọn."]
         elif source == "b4_queue_audio":
             # P27a: nút cạnh ô tìm — chọn file + giây cho MỌI bài đang trong hàng đợi.
             # `audio` rỗng = chỉ đổi giây; `seconds` = 0 = theo prefs workspace.
@@ -2647,7 +2695,8 @@ def apply_event(ctx: Ctx, event, on_batch=None) -> Outcome:
             except (TypeError, ValueError):
                 secs = 0
             out.lines, out.touched = b4_queue_audio(
-                ctx, str(event.get("audio") or ""), secs), _queued_ids(ctx.root)
+                ctx, str(event.get("audio") or ""), secs, mode=str(event.get("mode") or ""),
+                remember=event.get("remember") is True), _queued_ids(ctx.root)
         elif source == "b4_queue_audio_clear":
             # P27a: bỏ chọn file + giây cho mọi bài trong hàng đợi — về mặc định workspace.
             out.lines, out.touched = clear_b4_queue_audio(ctx), _queued_ids(ctx.root)

@@ -15,6 +15,7 @@ import blogbio_sites as sites
 import formats
 import steps
 import stories
+import workspace_country as country
 import web_publisher as wp
 
 
@@ -32,6 +33,8 @@ def public_url(site, url):
     allowed = {host}
     if host and host.endswith(".blogbio.app"):
         allowed.add(host.removesuffix(".blogbio.app") + ".popnexa.com")
+    if host == "ctwesterneu.blogbio.app":
+        allowed.add("ctwesterneu.flazora.com")
     if (
         parsed.netloc not in allowed
         or parsed.query
@@ -64,6 +67,7 @@ def _materials(root, sid, image_source):
 @stories.serialized
 def _reserve(root, sid, record, kind, ticket):
     story = stories.load_story(root, sid)
+    country.check_story(root, story)
     old = story.get("web_publish") or {}
     if not story.get("queued") or story.get("link") or story.get("status") == "posted":
         raise wp.PublishError("Bài đã đăng hoặc đã rời hàng đợi.")

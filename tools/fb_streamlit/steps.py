@@ -273,12 +273,15 @@ def step_prompt(step: str, preset, post, caption: str | None = None) -> str:
     nhau, nên nó không được tự ghép lại theo kiểu "na na": ba chỗ run_b1/run_b3/run_pipeline trước
     đây mỗi chỗ gọi `prompts.*` một kiểu, sửa template ở đây là cả chạy lẫn xem đổi theo.
     """
+    origin = post.get("origin") if isinstance(post, dict) else None
+    locale = (f'Quốc gia mục tiêu {origin["country"]}. Viết bằng {origin["language"]}.\n'
+              if origin else "")
     if step == "b1":
-        return prompts.gen_prompt(preset["caption_prompt"], prompts.prompt_context(post))
+        return locale + prompts.gen_prompt(preset["caption_prompt"], prompts.prompt_context(post))
     if step == "b2":
         return prompts.b2_image_prompt(preset, post, caption or post["caption"])
     if step == "b3":
-        return prompts.gen_prompt(preset["seo_prompt"], prompts.prompt_context(post, caption),
+        return locale + prompts.gen_prompt(preset["seo_prompt"], prompts.prompt_context(post, caption),
                                   extra_fallback="\nCaption đã duyệt:\n" + (post["caption"] or "—"))
     return ""
 

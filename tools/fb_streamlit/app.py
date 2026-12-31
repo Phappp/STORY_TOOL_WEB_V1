@@ -19,6 +19,8 @@ import paths
 import providers as prov
 import steps
 import stories
+import workspace_country as country
+import country_ui
 import ui_redesign as ui
 import studio_data
 import studio_ui
@@ -331,9 +333,16 @@ def page_create(c):
 
 def _create_form(c, created):
     root = stories.current()
+    cfg = country.get(root)
+    if st.session_state.get("editor_workspace") != str(root):
+        for field in ("loaded_story", "story_selector", "details_field", "caption_draft", "seo_draft",
+                      "image_results", "saved_images", "keywords_text", "b0_ref_paths", "ai_hint_field",
+                      "sst_generated_input", "img_ref_url", "img_ref_file"):
+            st.session_state.pop(field, None)
+        st.session_state["editor_workspace"] = str(root)
     presets = db.list_presets(c)
     save, run = ui.heading("CREATE STORY", "Tạo story",
-                           "Lưu story mới để đưa vào hàng đợi tự động.", actions=2)
+                           "Story mới tự chạy B0–B5 khi lưu.", actions=2)
     save_input = save.button("Lưu input", disabled=not presets or not root, use_container_width=True)
     run_all = run.button("Chạy pipeline", type="primary", disabled=not presets or not root, use_container_width=True,
                          help="Chạy B1 rồi B2 và B3 song song. Bỏ qua các bước đã xong.")
@@ -342,12 +351,16 @@ def _create_form(c, created):
             "Chưa chọn **workspace** (folder chứa story_001, story_002, …) — vào **Cấu hình ▸ Workspace** "
             "để chọn hoặc tạo. Xem được bài cũ nhưng chưa lưu bước nào được."
         )
-    else:
+    elif not cfg:
         moved = stories.migrate_posts(root, db.list_posts(c), (paths.images_dir(),))
         if moved:
             st.toast(f"Đã chuyển {len(moved)} bài cũ sang story folder: " + ", ".join(f"#{pid}→{sid}" for pid, sid in moved), icon="📁")
 
+    if cfg and not cfg["active"]:
+        return st.warning("Workspace đang tạm dừng. Mở Cấu hình → Workspace để tiếp tục.")
     story_ids = stories.list_story_ids(root) if root else []
+    if cfg:
+        story_ids = [sid for sid in story_ids if country.matches(cfg, stories.load_story(root, sid))]
     options = [NEW_STORY] + [story_option(sid, stories.load_story(root, sid).get("topic") or "") for sid in story_ids]
     pending = story_option_of(st.session_state.pop("select_story", None), options)
     if pending:  # story vừa được tạo ở hành động trước / mở từ Grid -> chọn nó (set TRƯỚC khi widget sinh ra)
@@ -369,7 +382,7 @@ def _create_form(c, created):
         st.session_state["pending_nav"] = "calendar"
         st.rerun()
 
-    if st.session_state.get("loaded_story") != story_id:
+    if "loaded_story" not in st.session_state or st.session_state["loaded_story"] != story_id:
         st.session_state["loaded_story"] = story_id
         post = stories.post_view(root, story_id) if (root and story_id) else None
         st.session_state["details_field"] = post["details"] if post else ""
@@ -455,7 +468,8 @@ def _create_form(c, created):
         else:
             with st.spinner("AI đang viết input…"):
                 try:
-                    text = prov.chat(provider_in, model_in, preset["input_prompt"] + "\n\n---\nChủ đề: " + ai_hint)
+                    locale = f'Quốc gia mục tiêu {cfg["country"]}. Viết bằng {cfg["language"]}.\n' if cfg else ""
+                    text = prov.chat(provider_in, model_in, locale + preset["input_prompt"] + "\n\n---\nChủ đề: " + ai_hint)
                     st.session_state["sst_generated_input"] = text
                     st.rerun()
                 except prov.ProviderError as exc:
@@ -1048,12 +1062,10 @@ def page_workspace(c):
     with st.form("workspace_form", border=False):
         raw = st.text_input("Đường dẫn folder", value=str(current_root or ""), placeholder=r"E:\FB-Work\2026-11",
                             key=f"ws_path_input_{current_root}")
-        st.text_input("Tên workspace", value=current_root.name if current_root else "", disabled=True,
-                      help="Tên lấy từ thư mục đang mở.")
-        if st.form_submit_button("Lưu workspace", type="primary", use_container_width=True):
+        if st.form_submit_button("Mở hoặc tạo workspace", type="primary", use_container_width=True):
             try:
                 picked = stories.set_current(raw)
-                moved = stories.migrate_posts(picked, db.list_posts(c), (paths.images_dir(),))
+                moved = [] if country.get(picked) else stories.migrate_posts(picked, db.list_posts(c), (paths.images_dir(),))
                 st.session_state["workspace_notice"] = f"Đã mở {picked.name}" + (f" · Đã chuyển {len(moved)} bài cũ" if moved else "")
                 st.rerun()
             except stories.WorkspaceError as exc:
@@ -1281,9 +1293,7 @@ def page_audio(c, embedded=False):
             "thành `video.mp4` — vẫn một video mỗi bài, ghi đè đúng luật video cũ. "
             f"Xóa gì ở đây cũng chỉ dời vào `{audio.TRASH_DIR}` của thư mục tiếng, không mất file."
         )
-        st.warning("Nút GHÉP đã chạy thật: modal B4 của lưới, mỗi bài MỘT cú bấm; ⚡ và ▶ Chạy hàng đợi "
-                   "ghép B4 sau B3, chạy nền nối tiếp nhau. Bài đã có video tải tay sẽ được bỏ qua trong hàng loạt "
-                   "và ghi rõ lý do trong log. Modal B4 vẫn có “🎧 Chọn file + giây” cho từng bài.")
+        st.caption("B4 tự ghép video sau B3 và giữ nguyên video đã tải lên. Có thể chỉnh nhạc riêng trong từng story.")
 
 
 # ---------- page: Cấu hình (Workspace + Providers + Presets) ----------
@@ -1300,22 +1310,25 @@ def page_config(c):
             root = stories.current()
             st.toast("Đã kiểm tra thư mục dữ liệu và workspace." if root and root.is_dir() and Path(paths.home()).is_dir()
                      else "Kiểm tra lại đường dẫn dữ liệu và workspace.")
-    tab_workspace, tab_providers, tab_presets, tab_audio, tab_website, tab_fb = st.tabs(
-        ["Workspace", "Providers", "Presets", "Âm thanh", "Website", "Facebook"],
+    tab_workspace, tab_providers, tab_presets, tab_audio, tab_website, tab_cta, tab_fb = st.tabs(
+        ["Workspace", "Providers", "Presets", "Âm thanh", "Website", "CTA", "Facebook"],
         default=st.session_state.get("studio_settings_tab","Workspace"))
+    with tab_cta:
+        from studio_catalog import cta_settings
+        cta_settings(stories.current())
     with tab_fb:
         ui.settings_card("FBPageManager", "Thư mục kết nối trên máy")
         st.code(str(studio_data.manager()), language=None)
         st.caption("Đặt FBPM_ROOT trong môi trường để đổi thư mục. Khởi động lại ứng dụng sau khi thay đổi.")
         ui.nav_button(st, "Quản lý Fanpage", "pages", "studio_pages")
     with tab_workspace:
-        ws_main, ws_health = st.columns(2)
-        with ws_main:
-            with st.container(key="ws-main", border=True):
+        country_ui.editor(stories.current())
+        with st.expander("Thư mục và dữ liệu workspace", expanded=not stories.current()):
+            ws_main, ws_health = st.columns(2)
+            with ws_main.container(key="ws-main", border=True):
                 page_workspace(c)
-        with ws_health:
-            with st.container(key="ws-health", border=True):
-                ui.settings_card("Workspace health", "Kiểm tra nhanh cấu trúc folder")
+            with ws_health.container(key="ws-health", border=True):
+                ui.settings_card("Workspace", "Kiểm tra thư mục")
                 ui.render_workspace_health()
         if notice := st.session_state.pop("workspace_notice", None):
             st.toast(notice)
@@ -1328,7 +1341,7 @@ def page_config(c):
                 choice = st.selectbox(
                     "Chọn workspace",
                     [w["path"] for w in recent],
-                    format_func=lambda p: f"{Path(p).name} · {len(stories.list_story_ids(Path(p)))} story",
+                    format_func=lambda p: f"{country.label(country.get(p), Path(p).name)} · {len(stories.list_story_ids(Path(p)))} story",
                 )
                 w1, w2 = st.columns(2)
                 if w1.button("Chuyển workspace"):
@@ -1474,8 +1487,6 @@ def _run_app():
                 st.warning("Chưa chọn **workspace** — vào **Cấu hình ▸ Workspace** để mở folder chứa story trước đã.")
             else:
                 page_grid(connection)
-        elif view == "queue":
-            ui.render_queue()
         elif view == "create":
             page_create(connection)
         elif view == "assets":

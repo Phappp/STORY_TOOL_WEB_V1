@@ -46,6 +46,7 @@ def prepare(fbpm, root, job):
         "source": "sstorytool",
         "story_id": job["sid"],
         "workspace": job["workspace"],
+        "origin": job["origin"],
         "digest": job["digest"],
         "text": job["caption"],
         "ai_generated": job["ai"],
@@ -54,6 +55,7 @@ def prepare(fbpm, root, job):
     if job["kind"] == "reel":
         post["video"] = job["media"]
         post["followup"] = {
+            "origin": job["origin"],
             "status": "waiting" if job["comment"] else "metrics",
             "ep2_text": job["comment"],
             "full_url": job["link"],

@@ -22,6 +22,50 @@ _DOMAINS = (
     "seemorevideo.gigglelo.com",
 )
 
+# Nhãn hiển thị trong B5. URL vẫn là giá trị kỹ thuật dùng cho API.
+_SITE_META = {
+    "ctwesterneu.blogbio.app": {
+        "label": "Tây Bắc Âu (Anh, Đức, Pháp, Thụy Sĩ, Na Uy, Hà Lan, Thụy Điển) · Chính trị",
+        "description": "Tây Bắc Âu · nội dung chính trị",
+    },
+    "glbnewnotct.blogbio.app": {
+        "label": "Tây Bắc Âu (Anh, Đức, Pháp, Thụy Sĩ, Na Uy, Hà Lan, Thụy Điển) · Không chính trị",
+        "description": "Tây Bắc Âu · nội dung không chính trị",
+    },
+    "ctsoutheu.blogbio.app": {
+        "label": "Nam Âu (Tây Ban Nha, Ý, Bồ Đào Nha, Hy Lạp) · Chính trị",
+        "description": "Nam Âu · nội dung chính trị",
+    },
+    "glbnewdaily.blogbio.app": {
+        "label": "Nam Âu (Tây Ban Nha, Ý, Bồ Đào Nha, Hy Lạp) · Không chính trị",
+        "description": "Nam Âu · nội dung không chính trị",
+    },
+    "seriesnewdaily.danhngon.pro": {
+        "label": "Đông Âu (Ba Lan, Séc, Hungary, Slovakia, Baltic, Romania, Bulgaria, Ukraine, Serbia, Croatia) · Chính trị",
+        "description": "Đông Âu · nội dung chính trị",
+    },
+    "glbnewnotcteast.blogbio.app": {
+        "label": "Đông Âu (Ba Lan, Séc, Hungary, Slovakia, Baltic, Romania, Bulgaria, Ukraine, Serbia, Croatia) · Không chính trị",
+        "description": "Đông Âu · nội dung không chính trị",
+    },
+    "dailyneweveryday.danhngon.pro": {
+        "label": "US · Chính trị",
+        "description": "US · nội dung chính trị",
+    },
+    "notctucsnew.blogbio.app": {
+        "label": "US · Không chính trị",
+        "description": "US · nội dung không chính trị",
+    },
+    "ytalytest.blogbio.app": {
+        "label": "Ý test RPM",
+        "description": "Website kiểm thử RPM",
+    },
+    "seemorevideo.blogbio.app": {
+        "label": "AI VA",
+        "description": "Website AI VA",
+    },
+}
+
 
 def origin(value):
     host = value.strip().lower().rstrip("/").removesuffix("/api/posts").removeprefix("https://")
@@ -81,11 +125,21 @@ def _save(data):
 
 def catalog():
     try:
-        return [
-            {"value": url, "label": url[8:], "id": row["id"], "hold": row.get("hold", "")}
-            for url, row in _load().items()
-            if origin(url) == url
-        ]
+        result = []
+        for url, row in _load().items():
+            if origin(url) != url:
+                continue
+            host = url.removeprefix("https://")
+            meta = _SITE_META.get(host, {})
+            result.append({
+                "value": url,
+                "label": meta.get("label", host),
+                "description": meta.get("description", "Website BlogBio"),
+                "title": meta.get("description", "Website BlogBio") + " · " + host,
+                "id": row["id"],
+                "hold": row.get("hold", ""),
+            })
+        return result
     except (AttributeError, ValueError, OSError, TypeError, KeyError):
         return []
 

@@ -243,7 +243,15 @@ def _write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    # On Windows a concurrent grid read can briefly deny replacing story.json.
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError as exc:
+            if attempt == 4 or getattr(exc, "winerror", None) not in (5, 32):
+                raise
+            time.sleep(0.01 * 2**attempt)
 
 
 def _write_json(path: Path, data) -> None:
@@ -303,7 +311,7 @@ def load_story(root: Path, sid: str) -> dict:
 
 
 @serialized
-def save_story(root: Path, sid: str, story: dict) -> dict:
+def save_story(root: Path, sid: str, story: dict, *, preserve_time=False) -> dict:
     folder = story_dir(root, sid)
     file = folder / "story.json"
     story = dict(story)
@@ -312,7 +320,13 @@ def save_story(root: Path, sid: str, story: dict) -> dict:
     _quarantine_if_unreadable(file)  # bản cũ đọc không được thì giữ lại thành story.bad-… trước khi đè
     story["schema"] = SCHEMA
     story["id"] = sid
-    story["updated_at"] = time.time()
+    if not preserve_time:
+        story["updated_at"] = time.time()
+    if origin := story.get("origin"):
+        # Metadata travels with each output without rewriting captions or media bytes.
+        for step in ("b0", "b1", "b2", "b3", "b4", "web_publish"):
+            if isinstance(story.get(step), dict) and story[step]:
+                story[step] = {"origin": origin, **story[step]}
     _write_json(file, story)
     return story
 
@@ -342,9 +356,12 @@ def create_story(root: Path, topic: str = "", preset_id=None, input_text: str = 
         "b2": {"state": PENDING, "image": None, "method": None, "refs": [], "keywords": []},
         "b3": {"state": PENDING, "file": None},
     }
+    import workspace_country as country
+    if cfg := country.get(root):
+        story["origin"] = country.origin(cfg)
     if input_text.strip():
         _write_text(folder / INPUT_FILE, input_text)
-    save_story(root, sid, story)
+    story = save_story(root, sid, story)
     story["folder"] = folder
     return story
 
@@ -473,8 +490,7 @@ def save_video(root: Path, sid: str, src, suffix: str = ".mp4", method: str = "t
     block.update({"state": DONE, "detail": "", "method": method, "file": target.name,
                   "bytes": size, "updated_at": time.time()})
     story["b4"] = block
-    save_story(root, sid, story)
-    return story["b4"]
+    return save_story(root, sid, story)["b4"]
 
 
 @serialized
@@ -695,6 +711,7 @@ def story_summary(root: Path, sid: str, story: dict | None = None) -> dict:
     video = video_file(folder)
     out = {
         "id": sid,
+        "origin": story.get("origin", {}),
         "topic": str(story.get("topic") or ""),
         "status": str(story.get("status") or "draft"),
         "link": str(story.get("link") or ""),
@@ -728,6 +745,7 @@ def post_view(root: Path, sid: str) -> dict:
         entries = [{"url": str(image), "thumb": str(image), "alt": str(block.get("alt") or ""), "source": str(block.get("method") or "story")}]
     return {
         "id": sid,
+        "origin": story.get("origin", {}),
         "topic": str(story.get("topic") or ""),
         "summary": "",
         "details": input_text(root, sid),

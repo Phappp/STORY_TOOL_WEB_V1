@@ -96,6 +96,97 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(self.calls, ["b0", "b1", "b2", "b3", "b4", "b5", "published"])
         self.assertTrue(stories.load_story(self.root, self.sid)["link"])
 
+    def test_create_during_pause_resume_after_restart_and_skip_finished_steps(self):
+        grid_b5.configure(self.root, self.site, "")
+        prefs = ga.load_prefs(self.root)
+        self.assertFalse(ga.save_prefs(self.root, dict(prefs, auto_tools=False)))
+        new = stories.create_story(self.root, input_text="During pause")["id"]
+        pipeline.enroll(self.root, new)
+        self.tick()
+        self.assertEqual(self.calls, [])
+        # A failed resume write must leave the previous pause and B5 settings intact.
+        with patch("stories.os.replace", side_effect=PermissionError("busy")):
+            self.assertTrue(ga.save_prefs(self.root, prefs))
+        self.assertFalse(pipeline.enabled(self.root))
+        self.assertEqual(grid_b5.config(self.root), prefs["b5"])
+        self.assertFalse(ga.save_prefs(self.root, prefs))
+        self.tick()
+        self.assertEqual(self.calls, ["b1"])
+        ga.save_prefs(self.root, dict(prefs, auto_tools=False))
+        self.worker = grid_utilities.Utilities(self.runner)
+        self.tick()
+        self.assertEqual(self.calls, ["b1"])
+        ga.save_prefs(self.root, prefs)
+        for _ in range(6):
+            self.tick()
+        self.assertEqual(self.calls, ["b1", "b2", "b3", "b4", "b5", "published"])
+        self.assertFalse(stories.load_story(self.root, self.sid).get("auto_run"))
+        self.assertTrue(stories.load_story(self.root, new).get("link"))
+
+    def test_backfill_current_workspace_only(self):
+        skipped = []
+        for fields in (dict(link="https://mock.invalid/already"), dict(web_publish={"state":"saving"}),
+                       dict(status="posted"), dict(queued=False), dict(auto_attempts={"b1": 1}),
+                       dict(origin={"workspace_id": "another", "country": "PL", "language": "pl"})):
+            sid = stories.create_story(self.root, input_text="Skip")["id"]
+            stories.update_story(self.root, sid, **fields)
+            skipped.append(sid)
+        self.worker.tick(self.root)
+        self.assertTrue(pipeline.enable_drafts(self.root, "old"))
+        self.assertFalse(pipeline.enable_drafts(self.root, ""))
+        settings = ga.load_prefs(self.root)
+        ga.save_prefs(self.root, dict(settings, auto_tools=False))
+        self.tick()
+        self.assertEqual(self.calls, [])
+        ga.save_prefs(self.root, settings)
+        self.assertEqual(self.tick()["remaining"], 1)
+        self.assertEqual(self.calls, ["b1"])
+        self.assertFalse(any(stories.load_story(self.root, x).get("auto_run") for x in skipped))
+        self.worker = grid_utilities.Utilities(self.runner)
+        self.tick()
+        self.assertEqual(self.calls, ["b1", "b2", "b3"])
+
+    def test_quota_pauses_provider_only_then_resumes_once(self):
+        pipeline.enroll(self.root, self.sid)
+        story = stories.load_story(self.root, self.sid)
+        event = {"id": self.sid, "auto_run": (story["auto_run"], "b1")}
+        self.assertTrue(pipeline.claim(self.root, event))
+        stories.set_step_state(self.root, self.sid, "b1", stories.ERROR,
+                               detail="Codex CLI đã hết hạn mức.", provider="demo", updated_at=time.time()-120)
+        another = stories.create_story(self.root, input_text="Other")["id"]
+        pipeline.enroll(self.root, another)
+        live = {"source": "LIVE", "windows": [{"used": 100, "resets_at": time.time()+500}]}
+        with patch.object(pipeline, "_quota_checks", {}), patch.object(
+                pipeline.providers, "codex_usage", return_value=live) as usage:
+            self.assertIn("hạn mức", str(self.tick()["waiting"]))
+            self.tick()
+            self.assertEqual(self.calls, [])
+            usage.assert_called_once()
+            pipeline._quota_checks.clear()
+            usage.return_value = {"source":"CACHED", "windows":[{"used":5}]}
+            self.tick()
+            self.assertEqual(self.calls, [])
+            pipeline._quota_checks.clear()
+            usage.return_value = {"source":"LIVE", "windows":[{"used":5}]}
+            self.tick()
+            self.assertEqual(self.calls, ["b1", "b1"])
+            self.tick()
+            self.assertEqual(self.calls.count("b1"), 2)
+
+    def test_resume_uses_one_scheduler_including_b5(self):
+        pipeline.enroll(self.root, self.sid)
+        grid_b5.configure(self.root, self.site, "")
+        self.assertFalse(ga.set_pipeline_enabled(self.root, False))
+        self.tick()
+        self.assertFalse(self.worker.status(self.root)["enabled"])
+        self.assertEqual(self.calls, [])
+        self.assertFalse(ga.set_pipeline_enabled(self.root, True))
+        self.assertTrue(self.worker.status(self.root)["enabled"])
+        self.assertFalse(ga.load_prefs(self.root)["auto_tools"])
+        for _ in range(6):
+            self.tick()
+        self.assertEqual(self.calls, ["b1", "b2", "b3", "b4", "b5", "published"])
+
     def test_old_drafts_and_removed_rows(self):
         self.tick()
         self.assertFalse(pipeline.enroll(self.root, self.sid, 1))

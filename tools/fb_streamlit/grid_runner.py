@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import steps
+import stories
+import workspace_country as country
 
 # Event nào là việc dài (gọi AI, tải ảnh) -> giao thread nền, không chạy trong lượt vẽ.
 HEAVY_SOURCES = ("run_step", "run_all", "b0_run", "batch_run", "b0_batch")
@@ -90,6 +92,7 @@ class Job:
     b4: dict[str, str] = field(default_factory=dict)
     b5: dict = field(default_factory=dict)  # server-issued tickets for this run only
     auto_run: float | None = None
+    origin: dict = field(default_factory=dict)
 
     @property
     def label(self) -> str:
@@ -109,7 +112,8 @@ class Task:
 
     @property
     def label(self) -> str:
-        return f"{self.sid} · {_step_name(self.step)}"
+        prefix = country.flag(self.job.origin.get("country", ""))
+        return f"{prefix} {self.sid} · {_step_name(self.step)}".lstrip()
 
 
 def tasks_for(job: Job) -> list[Task]:
@@ -215,6 +219,10 @@ class Runner:
         if not ids:
             return "Việc rỗng — không có bài nào để chạy."
         job.ids = ids
+        cfg = country.get(job.root)
+        if cfg and not cfg["active"]:
+            return "Workspace đang tạm dừng."
+        job.origin = country.origin(cfg)
         tasks = tasks_for(job)
         chained = list(job.steps) == list(ALL_STEPS)
         with self._cv:
@@ -466,6 +474,9 @@ class Runner:
             if task.job.auto_run:
                 event["auto_run"] = (task.job.auto_run, task.step)
                 event["chained"] = True
+            cfg = country.get(task.job.root)
+            if cfg:
+                country.check_story(task.job.root, stories.load_story(task.job.root, task.sid), cfg)
             lines = self.executor(event, task.job.root) or []
         except Exception as exc:  # thread nền không được chết âm thầm
             lines = [f"{task.label}: luồng nền dừng vì lỗi — {type(exc).__name__}: {exc}"]

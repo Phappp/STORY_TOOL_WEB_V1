@@ -26,6 +26,7 @@ from pathlib import Path
 import blogbio_publisher as blogbio
 import blogbio_sites
 import stories
+import workspace_country as country
 import web_publisher as wp
 
 DEFAULT_SITE = "https://usnewspv247.danhngon.pro"
@@ -104,6 +105,10 @@ class Job:
     items: dict[str, dict] = field(default_factory=dict)
     ticket: object | None = None
     blogbio_id: str = ""
+    origin: dict = field(init=False)
+
+    def __post_init__(self):
+        self.origin = country.origin(country.get(self.root))
 
     @property
     def busy(self) -> bool:
@@ -226,6 +231,7 @@ class NewsRunner:
             base = {
                 "busy": bool(job and job.busy),
                 "workspace": str(job.root) if job else "",
+                "origin": job.origin if job else {},
                 "auto": bool(job and job.ticket),
                 "kind": job.kind if job else "",
                 "site": job.site if job else "",
@@ -421,6 +427,7 @@ class NewsRunner:
         """Lý do KHÔNG gọi Playwright cho bài này — kiểm tra lại state bền, không tin UI."""
         try:
             story = stories.load_story(job.root, sid)
+            country.check_story(job.root, story)
             if job.ticket:
                 return job.ticket.check(job.root, sid, story)
         except Exception as exc:
