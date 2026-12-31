@@ -964,6 +964,7 @@ const GRID_FILTER_OPTIONS = [
   ["done_posted",  "Xong · Posted",    "Đủ B1+B2+B3+B4 và đã có trạng thái đăng."],
   ["done_draft",   "Xong · Draft",     "Đủ B1+B2+B3+B4 nhưng chưa đăng Facebook."],
   ["running",      "Đang chạy",        "Ít nhất một B đang chạy (ô xanh dương nhấp nháy)."],
+  ["retry",        "Tự thử lại",       "Chờ hạn mức AI hoặc tải lại ảnh bìa trước khi gửi bài."],
   ["waiting",      "Chờ chạy",         "Chưa hoàn tất, chưa chạy và không có lỗi."],
   ["error",        "Lỗi",             "Ít nhất một B lỗi (đỏ) — gồm treo >15p, mất file."],
 ];
@@ -995,8 +996,9 @@ function filterPredicate(row, filter = GRID_FILTER) {
   const pub = (row.web_publish || {}).state;
   const run = (st.b1==="running" || st.b2==="running" || st.b3==="running")
     || Object.values(row.flow || {}).includes("running") || pub === "saving";
-  const bad = (["error","stale","missing","refused"].some(k => st.b1===k || st.b2===k || st.b3===k))
-    || pub === "error" || pub === "needs_review" || (!run && !!row.auto_review)
+  const retry = row.auto_retry || {};
+  const bad = ["b1","b2","b3"].some(k => !retry[k] && ["error","stale","missing","refused"].includes(st[k]))
+    || (pub === "error" && !retry.b5) || pub === "needs_review" || (!run && !!row.auto_review && !retry[row.auto_step])
     || (row.auto_step === "b0" && ["error","stale"].includes(row.b0));
   const done = !bad && !run && !row.auto_step && _stateDone4(row);
   switch (filter) {
@@ -1005,6 +1007,7 @@ function filterPredicate(row, filter = GRID_FILTER) {
     case "done_posted":  return done && String(row.status || "") === "posted";
     case "done_draft":   return done && String(row.status || "") !== "posted";
     case "running":      return run;
+    case "retry":        return !bad && !run && Object.keys(retry).length > 0;
     case "waiting":      return !bad && !run && !done;
     case "error":        return bad;
     default:
@@ -2896,10 +2899,14 @@ function statusCell(row) {
   const td = el("td", "status");
   const posted = row.status === "posted";
   const label = posted ? "Đã đăng FB" : filterPredicate(row, "running") ? "Đang chạy"
-    : filterPredicate(row, "error") ? "Cần xem lại" : row.auto_step ? "Chờ " + row.auto_step.toUpperCase()
+    : filterPredicate(row, "error") ? "Cần xem lại" : filterPredicate(row, "retry") ? "Tự thử lại"
+    : row.auto_step ? "Chờ " + row.auto_step.toUpperCase()
     : filterPredicate(row, "done") ? "Hoàn tất" : "Bản nháp";
   const badge = el("span", posted || label === "Hoàn tất" ? "badge posted" : "badge", label);
   if (row.auto_review) badge.title = "Kiểm tra " + row.auto_step.toUpperCase() + " trước khi thử lại";
+  if (label === "Tự thử lại") badge.title = Object.entries(row.auto_retry).map(([k, at]) =>
+    k.toUpperCase() + (k === "b5" ? " · Tải lại ảnh bìa" : " · Chờ hạn mức") + " · " +
+    new Date(at * 1000).toLocaleString("vi-VN")).join("\n");
   td.appendChild(badge);
   td.appendChild(el("small", "summary-only", row.updated || ""));
   return td;
@@ -2974,7 +2981,7 @@ function cellSig(row, key) {
       row.fb_ready, row.fb_ready_reason,
       row.link, row.queued, row.web_publish, row.b0refs, b0FallbackOn(), newsItemOf(row.id).state]);
     case "img": return String(row.image || "");
-    case "status": return JSON.stringify([row.status, row.updated, row.auto_step, row.auto_review,
+    case "status": return JSON.stringify([row.status, row.updated, row.auto_step, row.auto_review, row.auto_retry,
       row.states, row.flow, row.b0, row.fb_ready, row.web_publish]);
     case "dup": {
       const meta = MODEL.dup_meta || {};
@@ -5417,7 +5424,8 @@ function updatePipeline() {
     }
   }
   const cfg = b5Config();
-  const signature = JSON.stringify([MODEL.workspace, live, u.paused, u.workspace_paused, u.error, u.failed, u.pipeline, counts, pending, cfg]);
+  const scan = MODEL.error_scan?.root === MODEL.workspace ? MODEL.error_scan : null;
+  const signature = JSON.stringify([MODEL.workspace, live, u.paused, u.workspace_paused, u.error, u.failed, u.pipeline, counts, pending, cfg, scan]);
   if (box.dataset.signature === signature) return;
   box.dataset.signature = signature;
   box.className = live ? "pipeline" : "pipeline off";
@@ -5437,7 +5445,19 @@ function updatePipeline() {
     : remaining ? "Đang kiểm tra các bước còn thiếu" : "Sẵn sàng nhận story mới";
   const status = el("span", "pipenote", (remaining ? "Còn " + remaining + " bài · " : "") + note);
   status.setAttribute("role", "status");
-  head.append(status, pipelineToggle(live, !!u.workspace_paused || !!u.paused));
+  const scanButton = el("button", "b", "Quét và chạy lại lỗi");
+  scanButton.id = "scanErrors";
+  scanButton.disabled = !live || !MODEL.news?.local;
+  scanButton.title = !live ? "Bấm Tiếp tục trước khi quét." :
+    "Chạy ngay các bài lỗi đủ điều kiện trong toàn workspace. AI có thể tính phí. " +
+    (cfg.automatic ? "B5 tự đăng lên " + cfg.site : "B5 tự động đang tắt.");
+  scanButton.onclick = () => {
+    scanButton.disabled = true;
+    scanButton.textContent = "Đang quét…";
+    delete box.dataset.signature;
+    send({source:"scan_retry_errors", workspace:MODEL.workspace, version:cfg.version || ""});
+  };
+  head.append(status, scanButton, pipelineToggle(live, !!u.workspace_paused || !!u.paused));
   const steps = el("div", "pipesteps");
   ["Nguồn","Caption","Ảnh","SEO","Video","Đăng báo"].forEach((name,i) => {
     const key = "b" + i, count = live && counts[key], need = live && needs[key];
@@ -5451,7 +5471,25 @@ function updatePipeline() {
     }
     steps.appendChild(step);
   });
+  const retryCount = rows().filter(row => filterPredicate(row, "retry")).length;
+  if (live && retryCount) {
+    const retry = el("button", "b", "Tự thử lại · " + retryCount);
+    retry.type = "button";
+    retry.title = "Xem các bài sẽ tự chạy tiếp khi đủ điều kiện";
+    retry.onclick = () => { _gridFilterSave(GRID_FILTER === "retry" ? "all" : "retry"); CURSOR = ""; repaint(); };
+    head.insertBefore(retry, head.lastChild);
+  }
   box.replaceChildren(head, steps);
+  if (scan) {
+    const line = el("div", "pipehead");
+    line.style.marginTop = "10px";
+    line.setAttribute("role", "status");
+    line.append(el("span", "pipenote", scan.message));
+    const close = el("button","b","Đóng");
+    close.onclick = () => send({source:"dismiss_errors", workspace:MODEL.workspace});
+    line.append(close);
+    box.append(line);
+  }
 }
 
 function updateBar() {
@@ -5535,6 +5573,7 @@ function render(args, force) {
   MODEL = {
     rows: Array.isArray(args.rows) ? args.rows : [],
     workspace: String(args.workspace || ""),
+    error_scan: args.error_scan || null,
     auto_refresh: args.auto_refresh === true,
     refresh_seconds: Number(args.refresh_seconds || 0),
     b0_fallback: args.b0_fallback === true,

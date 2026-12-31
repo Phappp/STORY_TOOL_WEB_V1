@@ -12,6 +12,7 @@ from PIL import Image
 import blogbio_publisher as bb
 import blogbio_sites as sites
 import grid_b5
+import grid_pipeline
 import news_runner
 import stories
 import web_publisher as wp
@@ -46,7 +47,7 @@ class BlogBioTest(unittest.TestCase):
             mock = patch.object(sites, "_crypt", side_effect=lambda data, encrypt: data[::-1])
             mock.start()
             self.addCleanup(mock.stop)
-        sites.save_many((site, self.secret) for site in (self.site, self.custom, self.special))
+        sites.save_many((site, self.secret) for site in (self.site, self.custom, self.special, bb.SERIES_SITE))
         self.key = sites.catalog()[0]["id"]
         self.sid = stories.create_story(self.root, input_text="Original")["id"]
         stories.update_story(self.root, self.sid, queued=True, queued_at=1, auto_run=1)
@@ -125,6 +126,51 @@ class BlogBioTest(unittest.TestCase):
         ):
             self.assertNotIn(self.secret, str(obj))
             self.assertNotIn("private=abc", str(obj))
+
+    def test_cover_recovery_once_and_only_before_send(self):
+        ticket = self.ticket()
+        event = {"id": self.sid, "auto_run": (1, "b5"), "ticket": ticket}
+        self.assertTrue(grid_pipeline.claim(self.root, event))
+        with patch.object(bb, "_upload", side_effect=requests.Timeout()):
+            self.publisher.publish_b5(self.root, self.sid, ticket)
+        failed = self.story()
+        self.assertEqual(self.calls, [])
+        pub = failed["web_publish"]
+        self.assertEqual(grid_b5.retry_due(failed), pub["at"] + 60)
+        for extra in (dict(state="needs_review"), dict(attempt="unknown"), dict(state="saving"),
+                      dict(reason="Unknown result")):
+            self.assertIsNone(grid_b5.retry_due(dict(failed, web_publish=dict(pub, **extra))))
+        self.assertIsNone(grid_b5.retry_due(dict(failed, cover_retries=3)))
+        self.assertIsNone(grid_b5.retry_due(dict(failed, link="already published")))
+        event["ticket"] = self.ticket()
+        self.assertFalse(grid_pipeline.claim(self.root, event))
+        with patch("grid_pipeline.time.time", return_value=pub["at"] + 61):
+            self.assertTrue(grid_pipeline.claim(self.root, event))
+            self.assertFalse(grid_pipeline.claim(self.root, event))
+        self.publisher.publish_b5(self.root, self.sid, event["ticket"])
+        self.publisher.publish_b5(self.root, self.sid, event["ticket"])
+        self.assertEqual(self.story()["web_publish"]["state"], "done")
+        self.assertEqual(len(self.calls), 3)
+
+    def test_manual_rescan_series_presign_rejection(self):
+        import grid_runner
+        profile = next(p for p in sites.catalog() if p["value"] == bb.SERIES_SITE)
+        grid_b5.configure(self.root, bb.SERIES_SITE, grid_b5.config(self.root)["version"],
+                          "blogbio", profile["id"])
+        pub = dict(site=bb.SERIES_SITE, site_id=profile["id"], method="blogbio", state="error",
+                   reason="Xin URL ảnh · HTTP 400 · Kiểm tra nội dung và ảnh.", at=20)
+        runner = grid_runner.Runner(None)
+        stories.update_story(self.root, self.sid, auto_attempts={"b5": 10}, web_publish=dict(pub, state="needs_review"))
+        self.assertFalse(grid_pipeline.scan_errors(self.root, runner))
+        stories.update_story(self.root, self.sid, web_publish=pub)
+        self.assertIsNone(grid_b5.retry_due(self.story()))
+        plan = grid_pipeline.scan_errors(self.root, runner)
+        self.assertEqual(grid_pipeline.release_errors(self.root, runner, plan), 1)
+        ticket = self.ticket()
+        self.assertTrue(grid_pipeline.claim(self.root, {"id": self.sid, "auto_run": (1, "b5"), "ticket": ticket}))
+        self.publisher.publish_b5(self.root, self.sid, ticket)
+        self.assertEqual(self.story()["web_publish"]["state"], "done")
+        self.assertEqual(self.calls[0].headers["Content-Type"], "application/json")
 
     def test_rotation_invalidates_queued_ticket(self):
         ticket = self.ticket()
@@ -208,6 +254,6 @@ class BlogBioTest(unittest.TestCase):
             self.assertEqual(len(self.calls), 3)
             self.assertEqual(
                 self.calls[0].headers["Content-Type"] == "application/json",
-                profile["value"] == self.special,
+                profile["value"] in (self.special, bb.SERIES_SITE),
             )
             self.assertEqual(parse_qs(self.calls[-1].body)["title"], ["News caption"])

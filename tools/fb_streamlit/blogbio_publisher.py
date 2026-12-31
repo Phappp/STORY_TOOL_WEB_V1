@@ -19,6 +19,10 @@ import workspace_country as country
 import web_publisher as wp
 
 
+COVER_NOT_SENT = "Không tải được ảnh bìa. Chưa gửi bài lên BlogBio."
+SERIES_SITE = "https://seriesnewdaily.danhngon.pro"
+
+
 class SiteError(wp.PublishError):
     """Stop dispatch for this website until access is verified."""
 
@@ -136,7 +140,9 @@ def _payload(data, as_json):
 def _upload(api, storage, site, headers, cover, on_stage, secret):
     raw, meta = cover
     on_stage("BlogBio · Chuẩn bị ảnh", 20)
-    json_mode = site.endswith(".blogbio.app") or site == "https://dailyneweveryday.danhngon.pro"
+    json_mode = site.endswith(".blogbio.app") or site in (
+        "https://dailyneweveryday.danhngon.pro", SERIES_SITE
+    )
     response = api.post(
         site + "/api/uploads/presigned-image-url",
         headers=headers,
@@ -302,7 +308,7 @@ def publish(root, sid, site, site_id, kind, on_stage, image_source, ticket=None)
         if not reserved:
             if isinstance(exc, wp.PublishError):
                 raise
-            raise wp.PublishError("Không tải được ảnh bìa. Chưa gửi bài lên BlogBio.") from None
+            raise wp.PublishError(COVER_NOT_SENT) from None
         rejected = isinstance(exc, (SiteError, Rejected))
         reason = (
             str(exc) if rejected else "Chưa xác nhận được kết quả. Kiểm tra bài theo đường dẫn " + slug

@@ -158,7 +158,9 @@ class PipelineTest(unittest.TestCase):
         live = {"source": "LIVE", "windows": [{"used": 100, "resets_at": time.time()+500}]}
         with patch.object(pipeline, "_quota_checks", {}), patch.object(
                 pipeline.providers, "codex_usage", return_value=live) as usage:
-            self.assertIn("hạn mức", str(self.tick()["waiting"]))
+            status = self.tick()
+            self.assertIn("hạn mức", str(status["waiting"]))
+            self.assertEqual(status["retries"], {self.sid: {"b1": live["windows"][0]["resets_at"] + 10}})
             self.tick()
             self.assertEqual(self.calls, [])
             usage.assert_called_once()
@@ -166,12 +168,65 @@ class PipelineTest(unittest.TestCase):
             usage.return_value = {"source":"CACHED", "windows":[{"used":5}]}
             self.tick()
             self.assertEqual(self.calls, [])
-            pipeline._quota_checks.clear()
+            checked, due = pipeline._quota_checks["demo"]
+            pipeline._quota_checks["demo"] = (checked-601, due)
             usage.return_value = {"source":"LIVE", "windows":[{"used":5}]}
             self.tick()
             self.assertEqual(self.calls, ["b1", "b1"])
             self.tick()
             self.assertEqual(self.calls.count("b1"), 2)
+
+    def test_logout_blocks_new_ai_dispatch(self):
+        pipeline.enroll(self.root, self.sid)
+        stories.set_step_state(self.root, self.sid, "b1", stories.ERROR,
+                               detail="Codex CLI exit 1: Not logged in", provider="demo")
+        other = stories.create_story(self.root, input_text="Other")["id"]
+        pipeline.enroll(self.root, other)
+        with patch.object(pipeline, "_login_checks", {}), patch.object(
+                pipeline, "_logged_in", return_value=False) as check:
+            self.assertIn("Đăng nhập lại demo", self.tick()["waiting"])
+            self.tick()
+            check.assert_called_once()
+            self.assertFalse(self.calls)
+
+    def test_error_scan_rechecks_before_releasing_only_failed_steps(self):
+        pipeline.enroll(self.root, self.sid)
+        self.tick()
+        for step in ("b2", "b3"):
+            stories.set_step_state(self.root, self.sid, step, stories.ERROR, detail="Not logged in")
+        stories.update_story(self.root, self.sid, auto_attempts={"b1": 1, "b2": 2, "b3": 3})
+        plan = pipeline.scan_errors(self.root, self.runner)
+        self.assertEqual(plan[self.sid][1], ["b2", "b3"])
+        self.assertEqual(stories.states(self.root, self.sid)["b2"], stories.ERROR)
+        with patch.object(pipeline.providers, "_codex_login_state", return_value=(False, "")):
+            conn = db.connect()
+            self.assertIn("đăng nhập", pipeline.login_problem(ga.build_ctx(conn, self.root), plan))
+            conn.close()
+        stories.save_step_text(self.root, self.sid, "b3", "Saved SEO")
+        self.assertEqual(pipeline.release_errors(self.root, self.runner, plan), 0)
+        plan = pipeline.scan_errors(self.root, self.runner)
+        self.assertEqual(pipeline.release_errors(self.root, self.runner, plan), 1)
+        self.assertEqual(pipeline.release_errors(self.root, self.runner, plan), 0)
+        self.tick()
+        self.assertEqual(self.calls, ["b1", "b2"])
+        self.assertEqual(stories.step_text(self.root, self.sid, "b3"), "Saved SEO")
+
+    def test_one_click_retry_respects_pause_and_website(self):
+        pipeline.enroll(self.root, self.sid)
+        stories.update_story(self.root, self.sid, auto_attempts={"b1": 1})
+        stories.set_step_state(self.root, self.sid, "b1", stories.ERROR, detail="Not logged in")
+        conn = db.connect()
+        ctx = ga.build_ctx(conn, self.root)
+        conn.close()
+        with patch.object(pipeline, "_logged_in", return_value=True):
+            self.assertIn("đã đổi", pipeline.scan_and_retry(ctx, self.runner, "old"))
+            ga.set_pipeline_enabled(self.root, False)
+            self.assertIn("tạm dừng", pipeline.scan_and_retry(ctx, self.runner, ""))
+            ga.set_pipeline_enabled(self.root, True)
+            self.assertIn("1/1", pipeline.scan_and_retry(ctx, self.runner, ""))
+            self.assertIn("Không có", pipeline.scan_and_retry(ctx, self.runner, ""))
+        self.tick()
+        self.assertEqual(self.calls, ["b1"])
 
     def test_resume_uses_one_scheduler_including_b5(self):
         pipeline.enroll(self.root, self.sid)

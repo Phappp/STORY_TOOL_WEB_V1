@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+import blogbio_publisher
 import blogbio_sites
 import grid_actions as ga
 import news_runner as news
@@ -57,6 +58,36 @@ def eligible(story: dict) -> bool:
     return bool(story.get("queued") and not story.get("link") and not story.get("web_publish"))
 
 
+COVER_DELAYS = (60, 300, 900)
+
+
+def series_upload_rejected(pub):
+    return (pub.get("site") == blogbio_publisher.SERIES_SITE
+            and pub.get("reason") == "Xin URL ảnh · HTTP 400 · Kiểm tra nội dung và ảnh.")
+
+
+def cover_failure(story, *, scanning=False):
+    """Only an upload failure before the post reservation can be replayed."""
+    pub = story.get("web_publish") or {}
+    return (story.get("queued") and not story.get("link") and pub.get("state") == "error"
+            and pub.get("method") == "blogbio" and pub.get("site_id")
+            and (pub.get("reason") == blogbio_publisher.COVER_NOT_SENT
+                 or (series_upload_rejected(pub) and (scanning or pub.get("retry_approved"))))
+            and not any(pub.get(k) for k in ("attempt", "url", "post_id", "slug"))
+            and isinstance(pub.get("at"), (int, float)) and pub["at"] > 0)
+
+
+def retry_due(story):
+    if not cover_failure(story):
+        return None
+    attempt = (story.get("auto_attempts") or {}).get("b5")
+    count = story.get("cover_retries", 0)
+    at = story["web_publish"]["at"]
+    if (isinstance(attempt, (int, float)) and 0 < attempt <= at
+            and type(count) is int and 0 <= count < len(COVER_DELAYS)):
+        return at + COVER_DELAYS[count]
+
+
 @dataclass(frozen=True)
 class Ticket:
     site: str
@@ -68,6 +99,7 @@ class Ticket:
     automatic: bool = False
     method: str = "browser"
     site_id: str = ""
+    retry_at: float = 0
 
     def check(self, root, sid, story):
         cfg = config(root)
@@ -77,9 +109,15 @@ class Ticket:
             return "Phương thức đăng đã thay đổi."
         if reason := unavailable(cfg):
             return reason
+        if self.retry_at:
+            pub = story.get("web_publish") or {}
+            if (not self.automatic or not cover_failure(story) or pub["at"] != self.retry_at
+                    or pub.get("site") != self.site or pub.get("site_id") != self.site_id):
+                return "Lượt tải ảnh đã thay đổi."
+        elif not eligible(story):
+            return "Đã có lượt đăng."
         if (
-            not eligible(story)
-            or story.get("created_at") != self.created_at
+            story.get("created_at") != self.created_at
             or story.get("queued_at") != self.queued_at
         ):
             return "Bài đã thay đổi hoặc đã có lượt đăng."
@@ -128,7 +166,10 @@ def plan(root: Path, ids: list[str], version: str, *, automatic=False) -> dict[s
             continue
         # The watcher owns B5 for automatic drafts. A manual batch must not bypass B4 or pause.
         managed = story.get("auto_run") and story["auto_run"] == story.get("queued_at")
-        if eligible(story) and bool(managed) == automatic:
+        pub = story.get("web_publish") or {}
+        retry = (automatic and retry_due(story) and cfg.get("method") == "blogbio"
+                 and pub.get("site") == site and pub.get("site_id") == cfg.get("site_id"))
+        if (eligible(story) or retry) and bool(managed) == automatic:
             result[sid] = Ticket(
                 site,
                 version,
@@ -139,5 +180,6 @@ def plan(root: Path, ids: list[str], version: str, *, automatic=False) -> dict[s
                 automatic,
                 cfg.get("method", "browser"),
                 cfg.get("site_id", ""),
+                pub["at"] if retry else 0,
             )
     return result

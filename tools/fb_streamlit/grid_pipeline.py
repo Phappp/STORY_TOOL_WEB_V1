@@ -1,6 +1,8 @@
 """Advance eligible stories from their durable outputs, one stage at a time."""
 
 import logging
+import hashlib
+import json
 import time
 from collections import Counter
 from contextlib import closing
@@ -73,7 +75,7 @@ def active(story):
         and story.get("auto_run") == story.get("queued_at")
         and story.get("status") == "draft"
         and not story.get("_corrupt")
-        and grid_b5.eligible(story)
+        and (grid_b5.eligible(story) or grid_b5.retry_due(story) is not None)
     )
 
 
@@ -94,6 +96,8 @@ def next_steps(root, sid, story):
 
 
 def blocked(root, sid, story, step):
+    if step == "b5" and (due := grid_b5.retry_due(story)):
+        return time.time() < due
     if step in story.get("auto_attempts", {}):
         return True
     if step in stories.STEPS:
@@ -118,9 +122,15 @@ def claim(root, event):
         or event["ticket"].version != grid_b5.config(root).get("version")
     ):
         return False
+    fields = {}
+    if step == "b5" and story.get("web_publish"):
+        ticket = event["ticket"]
+        if not ticket.retry_at or ticket.check(root, sid, story):
+            return False
+        fields["cover_retries"] = story.get("cover_retries", 0) + 1
     attempts = dict(story.get("auto_attempts", {}))
     attempts[step] = time.time()
-    stories.update_story(root, sid, auto_attempts=attempts)
+    stories.update_story(root, sid, auto_attempts=attempts, **fields)
     return True
 
 
@@ -139,9 +149,13 @@ def quota_denied(story, step):
 def quota_until(name, failed_at):
     now = time.time()
     checked, due = _quota_checks.get(name, (0, 0))
-    if due > now and failed_at <= checked:
+    if due > now and failed_at <= checked and now < checked + 600:
         return due
-    usage = providers.codex_usage(home=providers.codex_home_for(name))
+    try:
+        usage = providers.codex_usage(home=providers.codex_home_for(name))
+    except Exception:
+        logging.getLogger(__name__).exception("Quota check failed for %s", name)
+        usage = {}
     windows = usage.get("windows") or []
     limits = [w for w in windows if w["used"] >= 100]
     if (usage.get("source") == "LIVE" and windows and not limits and not usage.get("reached")
@@ -167,6 +181,123 @@ def _release_denial(root, sid, previous, step):
     del attempts[step]
     block = dict(story[step], state=stories.PENDING, detail="")
     return stories.update_story(root, sid, auto_attempts=attempts, **{step: block})
+
+
+def scan_errors(root, runner):
+    """Read-only preview. Bind approval to the failed records and publishing destination."""
+    workspace = country.get(root)
+    cfg = grid_b5.config(root)
+    snap = runner.snapshot()
+    busy = snap["flow_by_root"].get(str(root), {})
+    result = {}
+    if stories.current() != root or not workspace.get("active", True):
+        return result
+    for sid in stories.list_story_ids(root):
+        if sid in busy or sid in snap["inline"]:
+            continue
+        try:
+            story = stories.load_story(root, sid)
+            if (not country.matches(workspace, story) or story.get("_corrupt")
+                    or not story.get("queued") or not story.get("auto_run")
+                    or story["auto_run"] != story.get("queued_at")
+                    or story.get("link") or story.get("status") != "draft"):
+                continue
+            attempts = story.get("auto_attempts") or {}
+            pub = story.get("web_publish") or {}
+            steps = next_steps(root, sid, story)
+            if pub:
+                if not (steps == ["b5"] and grid_b5.cover_failure(story, scanning=True)
+                        and not grid_b5.retry_due(story) and attempts.get("b5", 0) > 0
+                        and attempts["b5"] <= pub["at"] and cfg.get("automatic")
+                        and cfg.get("method") == "blogbio" and cfg.get("site") == pub.get("site")
+                        and cfg.get("site_id") == pub.get("site_id") and not grid_b5.unavailable(cfg)):
+                    continue
+                retry = ["b5"]
+            else:
+                retry = [k for k in steps if k in attempts and k in stories.STEPS
+                         and stories.step_state(story, root / sid, k) == stories.ERROR
+                         and not story[k].get("file_fp") and not quota_denied(story, k)]
+                if steps == ["b4"] and "b4" in attempts and stories.video_state(story, root / sid) == stories.PENDING:
+                    retry.append("b4")
+            if retry:
+                stamp = hashlib.sha256(json.dumps([story, cfg], sort_keys=True, default=str).encode()).hexdigest()
+                result[sid] = (stamp, retry)
+        except (OSError, ValueError, TypeError, KeyError, stories.WorkspaceError):
+            continue
+    return result
+
+
+def _logged_in(name):
+    try:
+        return providers._codex_login_state(providers.codex_home_for(name))[0]
+    except (providers.ProviderError, OSError, ValueError):
+        return False
+
+
+def login_problem(ctx, plan):
+    names = set()
+    for sid, (_, steps) in plan.items():
+        story = stories.load_story(ctx.root, sid)
+        for step in steps:
+            if step in stories.STEPS:
+                names.update(ga.provider_pool(ctx, story, step))
+    for p in ctx.providers.values():
+        if p["name"] in names and p["kind"] == "codex_cli":
+            if not _logged_in(p["name"]):
+                return f"Kiểm tra đăng nhập {p['name']} trong Cấu hình → Providers rồi quét lại."
+    return ""
+
+
+_login_checks = {}
+
+
+def login_blocked(name, stamp):
+    now = time.time()
+    checked, ok = _login_checks.get(name, (0, False))
+    if checked < stamp or now >= checked + 60:
+        ok = _logged_in(name)
+        _login_checks[name] = now, ok
+    return not ok
+
+
+@stories.serialized
+def release_errors(root, runner, approved):
+    if not enabled(root) or runner.snapshot()["paused"]:
+        return 0
+    current = scan_errors(root, runner)
+    count = 0
+    for sid, record in approved.items():
+        if current.get(sid) != record:
+            continue
+        story = stories.load_story(root, sid)
+        attempts = dict(story["auto_attempts"])
+        fields = {}
+        for step in record[1]:
+            if step == "b5":
+                fields.update(cover_retries=0, web_publish=dict(story["web_publish"], retry_approved=True))
+            else:
+                attempts.pop(step)
+                if step in stories.STEPS:
+                    fields[step] = dict(story[step], state=stories.PENDING, detail="")
+        stories.update_story(root, sid, auto_attempts=attempts, **fields)
+        count += 1
+    return count
+
+
+def scan_and_retry(ctx, runner, version):
+    root = ctx.root
+    if not enabled(root) or runner.snapshot()["paused"] or not country.get(root).get("active", True):
+        return "Đang tạm dừng. Bấm Tiếp tục trước khi quét."
+    if stories.current() != root or grid_b5.config(root).get("version", "") != version:
+        return "Workspace hoặc website đã đổi. Hãy tải lại trang."
+    plan = scan_errors(root, runner)
+    if not plan:
+        return "Không có bài lỗi đủ điều kiện chạy lại."
+    if problem := login_problem(ctx, plan):
+        return problem
+    count = release_errors(root, runner, plan)
+    return f"Đã đưa {count}/{len(plan)} bài lỗi vào xử lý." + (
+        " Bỏ qua bài đã thay đổi hoặc đang bận." if count < len(plan) else "")
 
 
 def tick(root, ids, runner):
@@ -200,7 +331,7 @@ def tick(root, ids, runner):
     capacity.update(b4=2, b5=1)
     for flow in busy.values():
         capacity.subtract(flow.keys())
-    records, denied = {}, {}
+    records, denied, login_errors = {}, {}, {}
     for sid in ids:
         try:
             story = stories.load_story(root, sid)
@@ -208,6 +339,12 @@ def tick(root, ids, runner):
                 continue
             records[sid] = story
             for step in stories.STEPS:
+                block = story.get(step) or {}
+                name = block.get("provider")
+                if (name in names and block.get("state") == stories.ERROR
+                        and "not logged in" in str(block.get("detail", "")).lower()
+                        and str(block.get("detail", "")).startswith("Codex CLI")):
+                    login_errors[name] = max(login_errors.get(name, 0), float(block.get("updated_at", 0)))
                 if quota_denied(story, step) and stories.step_state(story, root / sid, step) == stories.ERROR:
                     name = story[step].get("provider")
                     if name in names:
@@ -215,18 +352,39 @@ def tick(root, ids, runner):
         except (OSError, ValueError, stories.WorkspaceError, TypeError, AttributeError):
             waiting["Kiểm tra dữ liệu"] += 1
     cooldowns = {name: quota_until(name, stamp) for name, stamp in denied.items()}
+    offline = {name for name, stamp in login_errors.items() if login_blocked(name, stamp)}
+    retries = {}
     for sid, story in records.items():
         try:
             if sid in busy or sid in snap["inline"]:
                 counts.update(busy.get(sid, {}).keys())
                 continue
             steps = next_steps(root, sid, story)
+            if story.get("web_publish"):
+                if steps != ["b5"] or "b5" in needs:
+                    waiting["Kiểm tra B5"] += 1
+                    continue
+                pub = story["web_publish"]
+                if (cfg.get("site") != pub.get("site") or cfg.get("site_id") != pub.get("site_id")
+                        or cfg.get("method") != "blogbio"):
+                    waiting["Kiểm tra website B5"] += 1
+                    continue
+                due = grid_b5.retry_due(story)
+                retries[sid] = {"b5": due}
+                if due > time.time():
+                    waiting["Chờ tải lại ảnh bìa B5"] += 1
+                    continue
             ready, tickets = [], {}
             for step in steps:
                 if step in stories.STEPS:
                     pool = ga.provider_pool(ctx, story, step)
+                    if offline.intersection(pool):
+                        waiting["Đăng nhập lại " + ", ".join(sorted(offline.intersection(pool)))] += 1
+                        continue
                     delayed = next((p for p in pool if cooldowns.get(p)), None)
                     if delayed:
+                        if quota_denied(story, step) and not story[step].get("file_fp"):
+                            retries.setdefault(sid, {})[step] = cooldowns[delayed]
                         when = time.strftime("%d/%m %H:%M", time.localtime(cooldowns[delayed]))
                         waiting[f"{delayed} · Kiểm tra lại hạn mức lúc {when}"] += 1
                         continue
@@ -274,4 +432,5 @@ def tick(root, ids, runner):
         except (OSError, ValueError, stories.WorkspaceError, TypeError, AttributeError):
             logging.getLogger(__name__).exception("Could not advance %s", sid)
             waiting["Kiểm tra dữ liệu"] += 1
-    return {"needs": needs, "counts": dict(counts), "waiting": dict(waiting), "remaining": len(records)}
+    return {"needs": needs, "counts": dict(counts), "waiting": dict(waiting),
+            "remaining": len(records), "retries": retries}

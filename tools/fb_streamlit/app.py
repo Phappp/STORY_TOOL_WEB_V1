@@ -1431,6 +1431,26 @@ def _blogbio_settings():
                     st.rerun()
             else:
                 st.caption("Đã lưu token bằng tài khoản Windows. Quyền đăng được xác minh khi gửi bài.")
+        with st.expander("Xem tất cả site và token"):
+            if not studio_ui.local_server():
+                st.info("Chỉ xem token trên máy local.")
+            elif not profiles:
+                st.info("Chưa có website BlogBio nào.")
+            else:
+                st.warning("Token sẽ hiển thị dạng đầy đủ trên màn hình này. Đóng phần này sau khi kiểm tra.")
+                reveal = st.checkbox("Hiện đầy đủ token", key="bb_reveal_all_tokens")
+                if reveal:
+                    for item in profiles:
+                        try:
+                            token = bs.token_for(item["value"], item["id"])
+                        except (ValueError, OSError, TypeError):
+                            token = "Không đọc được token"
+                        st.code(
+                            f"{item['label']}\n{item['value']}\nToken: {token}",
+                            language=None,
+                        )
+                else:
+                    st.caption("Bật “Hiện đầy đủ token” để xem token của từng site.")
         with st.expander("Thêm website hoặc thay token"):
             with st.form("bb_add", clear_on_submit=True):
                 address = st.text_input("Website HTTPS", placeholder="https://example.blogbio.app")

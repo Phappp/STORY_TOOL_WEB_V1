@@ -760,6 +760,16 @@ def switch_workspace(ctx: ga.Ctx, path: str) -> ga.Outcome:
 
 def _after(ctx: ga.Ctx, event: dict) -> ga.Outcome:
     src = str(event.get("source") or "")
+    if src in ("scan_retry_errors", "dismiss_errors"):
+        from studio_ui import local_server
+        if not local_server() or event.get("workspace") != str(ctx.root):
+            return ga.Outcome()
+        st.session_state.pop("grid_error_result", None)
+        if src == "scan_retry_errors":
+            message = grid_pipeline.scan_and_retry(ctx, RUNNER, event.get("version"))
+            st.session_state["grid_error_result"] = {"root": str(ctx.root), "message": message}
+            UTILITIES.wake.set()
+        return ga.Outcome()
     if src == "pipeline_audio":
         out = ga.Outcome(nav="audio")
         _collect(out, event)
@@ -1203,6 +1213,7 @@ def render_component(ctx: ga.Ctx, rows: list[dict], all_rows: list[dict], snap: 
             dup_scan = {}  # báo cáo của workspace khác: bỏ, kẻo lưới mới hiện % của bài không có ở đây
         audio_setup = ga.audio_setup(ctx.root)
         component()(rows=rows, workspace=str(ctx.root),
+                    error_scan=st.session_state.get("grid_error_result", {}),
                     # P21h: nút nhịp đọc nằm trong lưới nên lưới phải TỰ NÓI nó đang ở chế độ nào,
                     # còn con số giây thì lấy từ Python — để JS tự viết "5" là hứa một nhịp không ai chạy.
                     auto_refresh=refresh_state(ctx.root), refresh_seconds=REFRESH_SECONDS,
@@ -1371,7 +1382,9 @@ def mark_flow(rows: list[dict], snap: dict, root=None) -> list[dict]:
     """
     flow = (snap.get("flow_by_root") or {}).get(str(root)) if root is not None else snap["flow"]
     flow = flow or {}
+    retries = UTILITIES.pipeline.get("retries", {}) if root and root == UTILITIES.root else {}
     for row in rows:
+        row["auto_retry"] = retries.get(row["id"], {})
         slot = dict(flow.get(row["id"]) or {})
         states = row.get("states") or {}
         for step, mark in slot.items():

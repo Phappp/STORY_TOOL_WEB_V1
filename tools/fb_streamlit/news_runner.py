@@ -139,7 +139,8 @@ class NewsRunner:
             if self._login.get("state") in ("opening", "open"):
                 return "Đóng cửa sổ đăng nhập rồi chạy lại B5."
             # Condition uses a reentrant lock. Attach the ticket before the worker wakes.
-            self.submit([sid], root, ticket.site, image_source=ticket.image_source, blogbio_id=ticket.site_id)
+            self.submit([sid], root, ticket.site, kind="retry" if ticket.retry_at else "publish",
+                        image_source=ticket.image_source, blogbio_id=ticket.site_id)
             job = self._job
             job.ticket = ticket
             while job.busy and not self._stopping:
