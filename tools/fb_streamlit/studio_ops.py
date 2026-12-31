@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import studio_data as data
 import studio_graph as graph
+import workspace_country as country
 
 
 def page_action(fbpm, root, cmd, slug, name, payload):
@@ -48,13 +49,19 @@ def page_action(fbpm, root, cmd, slug, name, payload):
     fbpm.log(slug, name, "feed", cmd, post["status"])
 
 
-def follow(fbpm, autopost, root, slug, dry):
+def follow(fbpm, autopost, root, slug, dry, expected=None):
     page = data.page(root, slug)
     if not fbpm.in_scope(page):
         raise ValueError("Trang ngoài phạm vi.")
     with fbpm.queue_lock("cycle-" + str(autopost._worker_key(page)), "followup"), fbpm.gpm_session():
         meta = fbpm.page_meta(slug)
-        if data.page(root, slug)["fb_uid"] != page["fb_uid"] or not fbpm.in_scope(meta):
+        current = data.page(root, slug)
+        if expected is not None:
+            from studio_follow import binding
+
+            if binding(current) != expected or binding(page) != expected:
+                raise ValueError("Liên kết Fanpage đã đổi. Hãy cập nhật lịch Follow-up.")
+        if current["fb_uid"] != page["fb_uid"] or not fbpm.in_scope(meta):
             raise ValueError("Tài khoản quản lý đã thay đổi.")
         entries = {}
         items = []
@@ -64,8 +71,10 @@ def follow(fbpm, autopost, root, slug, dry):
             if data.story_post(root, slug, d.name) != p:
                 raise ValueError("Bài đã thay đổi.")
             f = p["followup"]
-            if f.get("status") == "waiting":
+            if f.get("status") == "waiting" and country.post_allowed(p, page):
                 item = autopost.followup_item(d, p)
+                if f.get("ep2_text") and not item.get("ep2_done"):
+                    item["ep2"] = f["ep2_text"]
                 # The preview approves the literal URL, never a manager-wide caption template.
                 item["link"] = f.get("full_url") or None
             else:
@@ -287,7 +296,8 @@ def main():
             file.write_text(escape(json.load(sys.stdin)["message"]), encoding="utf8")
             autopost.cmd_tg(SimpleNamespace(file=str(file)))
     elif cmd == "studio-follow":
-        follow(fbpm, autopost, root, args[0], "--dry-run" in args)
+        expected = json.load(sys.stdin)["binding"] if "--scheduled" in args else None
+        follow(fbpm, autopost, root, args[0], "--dry-run" in args, expected)
     else:
         sys.exit(2)
 

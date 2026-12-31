@@ -12,6 +12,7 @@ import stories
 import streamlit as st
 import studio_data as data
 import studio_jobs as jobs
+import workspace_country as country
 import ui_redesign as ui
 from studio_catalog import auto, stock
 from studio_ui import (
@@ -416,6 +417,8 @@ def remove_pages_dialog(selected, pages, version):
 
 
 def pages(s):
+    doc = country.registry()
+    cfg = country.get(stories.current(), doc)
     ui.page_header("FACEBOOK", "Fanpage", "Chọn Trang đích cho story trong workspace")
     scan_result(s)
     with st.expander("Quét Fanpage trên ixBrowser"):
@@ -499,6 +502,11 @@ def pages(s):
     with st.container(height=min(370, 40 + 80 * len(listed)), border=True, key="saved_pages", gap=None):
         for k, p in listed:
             detail = f"{owner(p)} · {p.get('page_id') or k}"
+            try:
+                link = country.owner(doc, p)
+            except ValueError:
+                link = {}
+            detail += " · " + country.label(link, "Chưa liên kết")
             if not p["active"]:
                 rows([(p["name"], detail, p["reason"], "red")])
                 continue
@@ -524,7 +532,7 @@ def pages(s):
     slug = st.selectbox("Trang đích", targets, format_func=lambda k: s.pages[k]["name"] + " · " + k)
     if s.pages[slug]["active"]:
         a, b = st.columns(2)
-        if a.button("Lập lịch cho Trang", type="primary"):
+        if a.button("Lập lịch cho Trang", type="primary", disabled=not country.allowed(cfg, s.pages[slug])):
             st.session_state["target_new"] = slug
             st.session_state.studio_compose = True
             st.session_state.pending_nav = "calendar"
@@ -546,6 +554,7 @@ def pages(s):
 
 def history(s):
     ui.page_header("FACEBOOK", "Lịch sử", "Tra cứu, xác minh và xử lý từng bài")
+    doc = country.registry()
     only_story = st.toggle("Chỉ bài StoryTool", True)
     a, b = st.columns([2, 1])
     page = a.selectbox(
@@ -566,6 +575,8 @@ def history(s):
     index = st.dataframe(
         [
             {
+                "Quốc kỳ": country.icon((p.get("origin") or country.get(
+                    p.get("workspace") if p.get("source") == "sstorytool" else None, doc)).get("country")) or None,
                 "Trang": s.pages[p["slug"]]["name"],
                 "Bài": p["folder"],
                 "Thời điểm": data.post_time(p)[:19],
@@ -574,6 +585,7 @@ def history(s):
             }
             for p in listed
         ],
+        column_config={"Quốc kỳ": st.column_config.ImageColumn(width=70)},
         hide_index=True,
         on_select="rerun",
         selection_mode="single-row",
@@ -651,36 +663,36 @@ def threshold(s, repost):
         )
 
 
-def background(slug=None):
-    label = "Follow-up" if slug else "Lịch đăng"
+def background():
+    label = "Lịch đăng"
     with st.expander("Chạy nền trên Windows · " + label):
-        note = (
-            "Mỗi giờ quét Reel StoryTool trên Trang, có thể bình luận và trả lời theo nội dung đã duyệt."
-            if slug
-            else "Mỗi phút kiểm tra lịch StoryTool đã duyệt, kể cả khi đóng Studio."
-        )
+        note = "Mỗi phút kiểm tra lịch StoryTool đã duyệt, kể cả khi đóng Studio."
         st.caption(note + " Máy cần bật và đăng nhập Windows.")
-        action("Xem trạng thái " + label, ["studio-task", "status"], "Đọc Windows Task Scheduler.", slug)
-        action("Bật chạy nền " + label, ["studio-task", "start"], "Tạo tác vụ Windows. " + note, slug)
+        action("Xem trạng thái " + label, ["studio-task", "status"], "Đọc Windows Task Scheduler.")
+        action("Bật chạy nền " + label, ["studio-task", "start"], "Tạo tác vụ Windows. " + note)
         action(
             "Tắt chạy nền " + label,
             ["studio-task", "stop"],
             "Gỡ tác vụ riêng của Studio. Lượt đang chạy sẽ tiếp tục.",
-            slug,
         )
 
 
 def follow(s):
     ui.page_header("TỰ ĐỘNG HÓA", "Follow-up", "Theo dõi lượt xem, bình luận tập 2 và link đầy đủ")
+    from studio_follow_ui import schedule
+
+    schedule(s, action_lock())
     threshold(s, False)
+    st.markdown("**Quét thủ công**")
     if slug := page_select(s, "follow_page"):
-        background(slug)
         rows(
             [
                 (
                     p.get("story_id") or p["folder"],
                     f"{views(p):,} lượt xem · {number(f.get('comments'))} bình luận",
-                    f.get("status") or "Chưa quét",
+                    ("Chưa xác minh" if not p.get("verified") else
+                     {"metrics": "Theo dõi", "waiting": "Chờ ngưỡng", "expired": "Hết hạn"}.get(
+                         f.get("status"), f.get("status") or "Chưa quét")),
                     "green" if f.get("ep2_commented_at") else "blue",
                 )
                 for p in s.posts
@@ -705,7 +717,7 @@ def follow(s):
 def repost(s):
     ui.page_header("TỰ ĐỘNG HÓA", "Đăng lại", "Reel StoryTool đã xác minh · Chỉ đăng lại trên Trang gốc")
     threshold(s, True)
-    if slug := page_select(s, "repost_page"):
+    if slug := page_select(s, "repost_page", workspace=country.get(stories.current())):
         conf = s.pages[slug].get("publish_settings") or {}
         with st.expander("Quy tắc đăng lại theo Trang"):
             cfg = conf.get("config") or {}
@@ -753,6 +765,7 @@ def repost(s):
                 and not p.get("repost_root")
                 and ws
                 and p.get("workspace") == str(ws.resolve())
+                and country.post_allowed(p, s.pages[slug])
             ],
             key=views,
             reverse=True,
