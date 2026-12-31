@@ -102,21 +102,29 @@ def linked(rule, cfg):
             and rule.get("scopes", {}).get(dest["slug"]) == country.authorization(rule["workspace"], dest, cfg)}
 
 
-def pick_page(rule, snapshot, reserved, stamp, eligible=None):
+def pick_pages(rule, snapshot, reserved, stamp, eligible=None):
+    """Pick one destination for every selected Fanpage at a daily slot.
+
+    A daily slot represents a fanpage batch, not a single post. Pages that share
+    one Facebook account are staggered by the configured account gap so the
+    batch stays within the same slot without tripping the account rate limit.
+    """
     groups = profiles(snapshot)
     destinations = rule["destinations"]
+    if not destinations:
+        return []
     quota = int(snapshot.settings.get("daily_quota", 3))
     gap = 60 * max(1, int(snapshot.settings.get("account_gap_minutes", 3)))
     day = datetime.fromtimestamp(stamp, jobs.VN).date()
-    counts, busy = {}, set()
+    counts = {}
     for job in reserved:
         if job["state"] not in ("planned", "sent", "running", "review"):
             continue
         slug = job["slug"]
         if datetime.fromtimestamp(job["at"], jobs.VN).date() == day:
             counts[slug] = counts.get(slug, 0) + 1
-        if abs(job["at"] - stamp) < gap:
-            busy.add(str(job["owner"]))
+    selected = []
+    local = list(reserved)
     for offset in range(len(destinations)):
         index = (rule.get("cursor", 0) + offset) % len(destinations)
         bound = destinations[index]
@@ -126,43 +134,120 @@ def pick_page(rule, snapshot, reserved, stamp, eligible=None):
         group = groups.get(bound["profile"])
         if not group or slug not in group["pages"] or identity(snapshot.pages[slug]) != bound:
             continue
+        if counts.get(slug, 0) >= quota:
+            continue
+        candidate = stamp
+        while True:
+            conflicts = [
+                int(item["at"])
+                for item in local
+                if str(item["owner"]) == str(bound["fb_uid"])
+                and abs(int(item["at"]) - candidate) < gap
+            ]
+            if not conflicts:
+                break
+            candidate = max(candidate, max(conflicts) + gap)
+        if datetime.fromtimestamp(candidate, jobs.VN).date() != day:
+            continue
+        selected.append({
+            "index": index,
+            "bound": bound,
+            "label": group["label"],
+            "at": candidate,
+        })
+        local.append({"state": "planned", "slug": slug, "owner": bound["fb_uid"], "at": candidate})
+        counts[slug] = counts.get(slug, 0) + 1
+    return selected
+
+
+def pick_page(rule, snapshot, reserved, stamp, eligible=None):
+    """Compatibility helper for callers that need only the first destination."""
+    groups = profiles(snapshot)
+    destinations = rule["destinations"]
+    quota = int(snapshot.settings.get("daily_quota", 3))
+    gap = 60 * max(1, int(snapshot.settings.get("account_gap_minutes", 3)))
+    day = datetime.fromtimestamp(stamp, jobs.VN).date()
+    counts, busy = {}, set()
+    for job in reserved:
+        if job["state"] not in ("planned", "sent", "running", "review"):
+            continue
+        if datetime.fromtimestamp(job["at"], jobs.VN).date() == day:
+            counts[job["slug"]] = counts.get(job["slug"], 0) + 1
+        if abs(job["at"] - stamp) < gap:
+            busy.add(str(job["owner"]))
+    for offset in range(len(destinations)):
+        index = (rule.get("cursor", 0) + offset) % len(destinations)
+        bound = destinations[index]
+        slug = bound["slug"]
+        group = groups.get(bound["profile"])
+        if (eligible is not None and slug not in eligible) or not group:
+            continue
+        if slug not in group["pages"] or identity(snapshot.pages[slug]) != bound:
+            continue
         if str(bound["fb_uid"]) not in busy and counts.get(slug, 0) < quota:
             return index, bound, group["label"]
     return None
 
 
-def _prepare(path, root, rule, stamp):
+def _prepare_batch(path, root, rule, stamp):
     ws = Path(rule["workspace"])
     if not ws.is_dir():
-        return None, "Không tìm thấy workspace."
+        return None, "Không tìm thấy workspace.", rule.get("cursor", 0)
     cfg = country.get(ws)
     if not cfg.get("active"):
-        return None, "Workspace chưa cấu hình hoặc đã tạm dừng."
+        return None, "Workspace chưa cấu hình hoặc đã tạm dừng.", rule.get("cursor", 0)
     snapshot = data.snapshot(root)
     available = linked(rule, cfg)
     if not available:
-        return None, "Liên kết Trang đã thay đổi. Hãy xác nhận lại lịch."
+        return None, "Liên kết Trang đã thay đổi. Hãy xác nhận lại lịch.", rule.get("cursor", 0)
     schedule = [j for j in jobs.list_jobs(path) if j["manager"] == rule["manager"]]
-    page = pick_page(rule, snapshot, reservations(snapshot, schedule), stamp, available)
-    if not page:
-        return None, "Không có Trang đủ quyền, hạn mức hoặc thời gian nghỉ."
-    index, bound, label = page
+    placements = pick_pages(rule, snapshot, reservations(snapshot, schedule), stamp, available)
+    if not placements:
+        return None, "Không có Trang đủ quyền, hạn mức hoặc thời gian nghỉ.", rule.get("cursor", 0)
     used = {j["digest"] for j in schedule if j["state"] in ("planned", "running", "sent", "review")}
     used.update(p.get("digest") for p in snapshot.posts if p.get("status") in ("posted", "posting"))
+    batch = []
     for item in catalog(ws, schedule):
         if item["state"] != "ready":
             continue
-        job = jobs.prepare(root, ws, item["sid"], bound["slug"], "reel", item["caption"], stamp, rule["ai"])
-        if job["origin"]["binding"] != rule["scopes"][bound["slug"]]["binding"]:
-            raise ValueError("Liên kết Trang đã thay đổi.")
+        placement = placements[len(batch)] if len(batch) < len(placements) else None
+        if placement is None:
+            break
+        bound = placement["bound"]
+        job = jobs.prepare(
+            root, ws, item["sid"], bound["slug"], "reel", item["caption"], placement["at"], rule["ai"]
+        )
         if job["digest"] in used:
             continue
+        if job["origin"]["binding"] != rule["scopes"][bound["slug"]]["binding"]:
+            raise ValueError("Liên kết Trang đã thay đổi.")
         if (job["owner"], job["page_id"], job["url"]) != (bound["fb_uid"], bound["page_id"], bound["url"]):
             raise ValueError("Trang đã thay đổi.")
-        job.update(batch_profile=bound["profile"], profile_label=label, daily_slot=True)
-        rule["cursor"] = (index + 1) % len(rule["destinations"])
-        return job, ""
-    return None, "Không còn Reel sẵn sàng."
+        job.update(
+            batch_profile=bound["profile"],
+            profile_label=placement["label"],
+            daily_slot=True,
+        )
+        batch.append(job)
+        used.add(job["digest"])
+    if not batch:
+        return None, "Không còn Reel sẵn sàng.", rule.get("cursor", 0)
+    batch_id = hashlib.sha256(f"{rule['manager']}|{rule['workspace']}|{stamp}".encode()).hexdigest()[:32]
+    deadline = max(job["at"] for job in batch) + max(300, 60 * max(1, int(snapshot.settings.get("account_gap_minutes", 3))))
+    for job in batch:
+        job.update(daily_batch=batch_id, daily_deadline=deadline)
+    last_index = placements[len(batch) - 1]["index"]
+    next_cursor = (last_index + 1) % len(rule["destinations"])
+    note = "" if len(batch) == len(placements) else f"Đã xếp {len(batch)}/{len(placements)} Fanpage vì kho Reel chưa đủ."
+    return batch, note, next_cursor
+
+
+def _prepare(path, root, rule, stamp):
+    """Compatibility helper for one-job callers."""
+    result = _prepare_batch(path, root, rule, stamp)
+    if not result or not result[0]:
+        return None, result[1] if result else "Không còn Reel sẵn sàng."
+    return result[0][0], result[1]
 
 
 def claim_due(path, root, now):
@@ -175,27 +260,41 @@ def claim_due(path, root, now):
                 or rule["last"].get("at", 0) >= stamp):
             continue
         try:
-            job, note = _prepare(path, root, rule, stamp)
+            batch, note, next_cursor = _prepare_batch(path, root, rule, stamp)
         except (ValueError, OSError, stories.WorkspaceError) as exc:
-            job, note = None, str(exc)
+            batch, note, next_cursor = None, str(exc), rule.get("cursor", 0)
         with jobs.store(path) as conn:
             conn.execute("BEGIN IMMEDIATE")
             rules = _read(path)
             live = rules.get(key)
             if not live or live["version"] != rule["version"] or live["last"].get("at", 0) >= stamp:
                 continue
-            if job:
-                # Fixed occurrence id protects against replay even after a partial file restore.
-                job["id"] = hashlib.sha256(f"{key}|{stamp}".encode()).hexdigest()[:32]
+            first = None
+            if batch:
+                written = []
                 try:
-                    jobs._write(conn, job, "planned")
+                    for job in batch:
+                        # Fixed occurrence ids protect against replay after a partial restore.
+                        job["id"] = hashlib.sha256(
+                            f"{key}|{stamp}|{job['slug']}|{job['sid']}".encode()
+                        ).hexdigest()[:32]
+                        jobs._write(conn, job, "planned")
+                        written.append(job["id"])
+                    first = batch[0]
+                    conn.execute("UPDATE schedule SET state='running' WHERE id=?", (first["id"],))
                 except ValueError as exc:
-                    note, job = str(exc), None
+                    if written:
+                        conn.executemany("DELETE FROM schedule WHERE id=?", [(key,) for key in written])
+                    note, first = str(exc), None
                 else:
-                    conn.execute("UPDATE schedule SET state='running' WHERE id=?", (job["id"],))
-                    live["cursor"] = rule["cursor"]
-            live["last"] = {"at": stamp, "note": note, "job": job["id"] if job else ""}
+                    live["cursor"] = next_cursor
+            live["last"] = {
+                "at": stamp,
+                "note": note,
+                "job": first["id"] if first else "",
+                "count": len(batch) if batch else 0,
+            }
             stories._write_json(path.with_suffix(".daily.json"), rules)
-        if job:
-            return job
+        if first:
+            return first
     return None

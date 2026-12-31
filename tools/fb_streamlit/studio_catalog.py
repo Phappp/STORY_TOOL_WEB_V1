@@ -281,10 +281,11 @@ def daily_panel(ws, snapshot, groups, eligible, schedule):
         except ValueError as exc:
             hours = []
             st.error(str(exc))
-        st.caption("Nhập giờ như 08:30 rồi nhấn Enter. Mỗi khung giờ đăng một Reel lên một Trang.")
+        st.caption("Nhập giờ như 08:30 rồi nhấn Enter. Mỗi khung giờ xếp một Reel cho mỗi Fanpage đã chọn.")
         ai = st.checkbox("Nội dung do AI tạo", value=rule.get("ai", False), key="ai_" + scope)
+        expected = len(hours) * len(selected)
         st.html(f'<div class="ap-pool"><strong>{len(eligible)} Reel sẵn sàng</strong>'
-                f'<span>{len(hours)} lượt/ngày · {len(selected)} Trang</span></div>')
+                f'<span>{len(hours)} khung giờ · {len(selected)} Trang · dự kiến {expected} lượt/ngày</span></div>')
         destinations = daily.targets(snapshot, selected) if selected else []
         changed = stale or (hours, ai, destinations) != (saved, rule.get("ai"), rule.get("destinations"))
         if st.button("Lưu thay đổi" if enabled else "Bật lịch hằng ngày", type="primary",
@@ -306,23 +307,24 @@ def daily_panel(ws, snapshot, groups, eligible, schedule):
     rows = []
     for dt in daily.upcoming(hours, now):
         stamp = int(dt.timestamp())
-        dest = daily.pick_page(preview, snapshot, busy, stamp)
-        if dest:
-            index, bound, label = dest
-            slug = bound["slug"]
+        placements = daily.pick_pages(preview, snapshot, busy, stamp)
+        if not placements:
+            rows.append((stamp, "Bỏ lượt", "", "Chưa có Trang phù hợp", "Hạn mức hoặc khoảng nghỉ"))
+            continue
+        for placement in placements:
+            bound = placement["bound"]
+            at = placement["at"]
             sid = next(pool, None)
-            name = snapshot.pages[slug]["name"]
-            caption = " ".join(eligible[sid]["caption"].split()) if sid else "Bỏ lượt nếu kho trống"
+            name = snapshot.pages[bound["slug"]]["name"]
+            caption = " ".join(eligible[sid]["caption"].split()) if sid else "Bỏ lượt nếu kho Reel trống"
+            rows.append((at, sid or "Chờ Reel", caption, name, placement["label"]))
             if sid:
-                busy.append(dict(state="planned", slug=slug, owner=bound["fb_uid"], at=stamp))
-                preview["cursor"] = (index + 1) % len(destinations)
-        else:
-            name, label, sid, caption = "Chưa có Trang phù hợp", "Hạn mức hoặc khoảng nghỉ", "Bỏ lượt", ""
-        rows.append((stamp, sid or "Chờ Reel", caption, name, label))
+                busy.append(dict(state="planned", slug=bound["slug"], owner=bound["fb_uid"], at=at))
+        preview["cursor"] = (placements[-1]["index"] + 1) % len(destinations)
     with st.container(border=True, key="ap_plan"):
         ui.settings_card("Dự kiến 24 giờ tới", "Tự lấy Reel từ kho khi đến giờ")
         render_plan(rows)
-        st.caption("Giữ máy, Studio và ixBrowser hoạt động. Không đăng bù giờ đã lỡ.")
+        st.caption("Mỗi khung giờ xếp một Reel cho từng Fanpage. Các Page cùng profile được giãn theo khoảng nghỉ tài khoản.")
 
 
 def week_posts(snapshot, ws, now):

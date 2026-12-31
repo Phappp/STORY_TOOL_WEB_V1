@@ -34,6 +34,26 @@ def limits(s, job, now):
         raise ValueError("Hết hạn mức.")
 
 
+def account_gap_wait(s, job, now):
+    """Return seconds until this account can receive the next daily Reel."""
+    gap = timedelta(minutes=s.settings.get("account_gap_minutes", 3))
+    latest = None
+    for post in s.posts:
+        if post.get("status") not in ("posted", "posting") or not post.get("posted_at"):
+            continue
+        page = s.pages.get(post.get("slug"))
+        if not page or str(page.get("fb_uid")) != str(job["owner"]):
+            continue
+        try:
+            stamp = datetime.strptime(post["posted_at"][:19], "%Y-%m-%d %H:%M:%S")
+        except (TypeError, ValueError):
+            continue
+        latest = stamp if latest is None or stamp > latest else latest
+    if latest is None:
+        return 0.0
+    return max(0.0, (latest + gap - now).total_seconds())
+
+
 def prepare(fbpm, root, job):
     jobs.check(root, job)
     slug = job["slug"]
@@ -87,8 +107,21 @@ def dispatch(fbpm, root, job):
             try:
                 folder, post, params = prepare(fbpm, root, job)
                 s = data.snapshot(root)
-                limits(s, job, datetime.now())
-                if not job["at"] <= time.time() <= job["at"] + 60:
+                deadline = float(job.get("daily_deadline", job["at"] + 60))
+                if not job["at"] <= time.time() <= deadline:
+                    raise ValueError("Quá giờ.")
+                try:
+                    limits(s, job, datetime.now())
+                except ValueError as exc:
+                    if not (job.get("daily_slot") and str(exc) == "Khoảng nghỉ tài khoản."):
+                        raise
+                    wait = account_gap_wait(s, job, datetime.now())
+                    if not wait or time.time() + wait > deadline:
+                        raise
+                    time.sleep(wait + 0.05)
+                    s = data.snapshot(root)
+                    limits(s, job, datetime.now())
+                if time.time() > deadline:
                     raise ValueError("Quá giờ.")
                 if job["kind"] == "reel":
                     params.update(

@@ -313,8 +313,10 @@ def claim(path, now, root=None):
         args = () if root is None else (str(root.resolve()),)
         scope = "" if root is None else " AND json_extract(body,'$.manager')=?"
         c.execute(
-            "UPDATE schedule SET state='missed' WHERE state='planned' AND at<?" + scope,
-            (now - 60, *args),
+            "UPDATE schedule SET state='missed' "
+            "WHERE state='planned' "
+            "AND COALESCE(json_extract(body,'$.daily_deadline'), at + 60) < ?" + scope,
+            (now, *args),
         )
         r = c.execute(
             "SELECT * FROM schedule WHERE state='planned' AND at<=?" + scope + " ORDER BY at LIMIT 1",
@@ -370,7 +372,8 @@ def tick(path, root):
     try:
         check(root, job)
         validate_source(root, job)
-        if time.time() > job["at"] + 60:
+        deadline = float(job.get("daily_deadline", job["at"] + 60))
+        if time.time() > deadline:
             return finish(path, job["id"], "missed")
         if job.get("auto_cta"):
             cta.persist(Path(job["workspace"]), job["sid"], job["comment"])

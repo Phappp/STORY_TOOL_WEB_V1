@@ -777,6 +777,27 @@ def harness(params,profile):
         self.assertEqual([j["state"] for j in jobs.list_jobs(self.db)], ["sent", "sent"])
         self.assertIn("Không còn Reel", daily.current(self.db, self.root, self.ws)["last"]["note"])
 
+    def test_daily_slot_fans_out_to_every_selected_page(self):
+        import shutil
+        shutil.copytree(self.video.parent, self.ws / "story_002")
+        (self.ws / "story_002/video.mp4").write_bytes(b"second")
+        other = dict(self.meta, slug="sea", name="Sea", fb_uid="2", page_id="42", url="https://example.org/42")
+        self.write(self.root / "pages/sea/page.json", other)
+        self.write(self.root / "config/page-allowlist.json", {"travel": "1", "sea": "2"})
+        self.write(self.root / "config/profiles.json", {"accounts": [{"fb_uid": "1"}, {"fb_uid": "2"}]})
+        self.assign_pages([self.meta, other])
+        pages = daily.targets(data.snapshot(self.root), ["travel", "sea"])
+        start = datetime(2026, 1, 1, 8, 30, tzinfo=jobs.VN).timestamp()
+        with patch("studio_daily.time.time", return_value=start - 70):
+            daily.configure(self.db, self.root, self.ws, pages, ["08:30"], False)
+        first = daily.claim_due(self.db, self.root, start + 86400 + 5)
+        scheduled = jobs.list_jobs(self.db)
+        self.assertEqual(first["sid"], "story_001")
+        self.assertEqual({j["slug"] for j in scheduled}, {"travel", "sea"})
+        self.assertEqual({j["sid"] for j in scheduled}, {"story_001", "story_002"})
+        self.assertEqual({j["state"] for j in scheduled}, {"running", "planned"})
+        self.assertEqual(daily.current(self.db, self.root, self.ws)["last"]["count"], 2)
+
     def test_daily_respects_page_quota_and_account_rest(self):
         snap = data.snapshot(self.root)
         snap.settings.update(daily_quota=1, account_gap_minutes=5)
