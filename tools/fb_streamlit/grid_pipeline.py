@@ -137,6 +137,33 @@ def claim(root, event):
 # Only an explicit CLI quota rejection is safe to resubmit. A timeout, refusal,
 # missing output or interrupted publication still requires review.
 _quota_checks = {}
+STALE_RETRY_SECONDS = 5 * 60
+
+
+def stalled_attempt(root, sid, story, step, now=None):
+    """A pending/running step with an old attempt marker is safe to release once.
+
+    A worker that is still alive is excluded by ``scan_errors`` before this helper is
+    called. The age guard prevents the manual retry button from interrupting a task
+    that has only been waiting briefly for a provider slot.
+    """
+    if step not in stories.STEPS or stories.step_state(story, root / sid, step) not in (
+        stories.PENDING,
+        stories.RUNNING,
+    ):
+        return False
+    state = stories.step_state(story, root / sid, step)
+    try:
+        attempt = float((story.get("auto_attempts") or {}).get(step, 0))
+    except (TypeError, ValueError):
+        return False
+    # A pending step with an attempt marker has already been claimed but never
+    # completed. It is safe to release immediately when the runner no longer
+    # reports the story as busy. A running step gets the longer guard because
+    # provider calls may legitimately take several minutes.
+    if state == stories.PENDING:
+        return bool(attempt)
+    return bool(attempt and (time.time() if now is None else now) - attempt >= STALE_RETRY_SECONDS)
 
 
 def quota_denied(story, step):
@@ -214,9 +241,18 @@ def scan_errors(root, runner):
                     continue
                 retry = ["b5"]
             else:
-                retry = [k for k in steps if k in attempts and k in stories.STEPS
-                         and stories.step_state(story, root / sid, k) == stories.ERROR
-                         and not story[k].get("file_fp") and not quota_denied(story, k)]
+                retry = [
+                    k
+                    for k in steps
+                    if k in attempts
+                    and k in stories.STEPS
+                    and not story[k].get("file_fp")
+                    and not quota_denied(story, k)
+                    and (
+                        stories.step_state(story, root / sid, k) == stories.ERROR
+                        or stalled_attempt(root, sid, story, k)
+                    )
+                ]
                 if steps == ["b4"] and "b4" in attempts and stories.video_state(story, root / sid) == stories.PENDING:
                     retry.append("b4")
             if retry:
@@ -278,7 +314,14 @@ def release_errors(root, runner, approved):
             else:
                 attempts.pop(step)
                 if step in stories.STEPS:
-                    fields[step] = dict(story[step], state=stories.PENDING, detail="")
+                    block = dict(story[step], state=stories.PENDING, detail="")
+                    # A manual retry explicitly overrides the previous provider
+                    # capability decision. Without clearing this marker, B2 is
+                    # immediately skipped again by ``steps.b2_blocked`` and the
+                    # retry button appears to do nothing.
+                    if step == "b2":
+                        block.pop("blocked", None)
+                    fields[step] = block
         stories.update_story(root, sid, auto_attempts=attempts, **fields)
         count += 1
     return count

@@ -233,6 +233,41 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(self.calls, ["b1", "b2"])
         self.assertEqual(stories.step_text(self.root, self.sid, "b3"), "Saved SEO")
 
+    def test_error_scan_releases_stale_pending_step(self):
+        pipeline.enroll(self.root, self.sid)
+        stories.save_step_text(self.root, self.sid, "b1", "Caption")
+        stories.save_step_text(self.root, self.sid, "b3", "SEO")
+        stale = time.time() - pipeline.STALE_RETRY_SECONDS - 1
+        stories.set_step_state(self.root, self.sid, "b2", stories.PENDING, updated_at=stale)
+        stories.update_story(self.root, self.sid, auto_attempts={"b2": stale})
+
+        plan = pipeline.scan_errors(self.root, self.runner)
+
+        self.assertEqual(plan[self.sid][1], ["b2"])
+        self.assertEqual(pipeline.release_errors(self.root, self.runner, plan), 1)
+        self.assertNotIn("b2", stories.load_story(self.root, self.sid).get("auto_attempts", {}))
+
+    def test_error_scan_releases_recent_pending_attempt(self):
+        pipeline.enroll(self.root, self.sid)
+        stories.save_step_text(self.root, self.sid, "b1", "Caption")
+        stories.save_step_text(self.root, self.sid, "b3", "SEO")
+        recent = time.time()
+        stories.set_step_state(self.root, self.sid, "b2", stories.PENDING, updated_at=recent)
+        stories.update_story(
+            self.root,
+            self.sid,
+            auto_attempts={"b2": recent},
+            b2={"state": stories.PENDING, "detail": "", "blocked": {
+                "provider": "demo", "kind": "codex_cli", "reason": "old failure"
+            }},
+        )
+
+        plan = pipeline.scan_errors(self.root, self.runner)
+
+        self.assertEqual(plan[self.sid][1], ["b2"])
+        self.assertEqual(pipeline.release_errors(self.root, self.runner, plan), 1)
+        self.assertNotIn("blocked", stories.load_story(self.root, self.sid)["b2"])
+
     def test_one_click_retry_respects_pause_and_website(self):
         pipeline.enroll(self.root, self.sid)
         stories.update_story(self.root, self.sid, auto_attempts={"b1": 1})

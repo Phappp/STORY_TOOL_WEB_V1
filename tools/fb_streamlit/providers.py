@@ -342,7 +342,11 @@ def _codex_chat(prompt: str, system: str, home=None) -> str:
     workdir = Path(tempfile.mkdtemp(prefix="codex_exec_"))
     out_file = workdir / "last_message.txt"
     # prompt qua stdin: shim .CMD của npm trên Windows làm hỏng prompt đa dòng khi truyền tham số vị trí
-    cmd = [binary, "exec", "--skip-git-repo-check", "--output-last-message", str(out_file), "-"]
+    # The local Codex provider must not depend on syncing the curated plugin
+    # catalog from GitHub. That sync can fail on machines whose DNS/proxy has
+    # no access to github.com even though the ChatGPT session itself works.
+    cmd = [binary, "exec", "--disable", "plugins", "--skip-git-repo-check",
+           "--output-last-message", str(out_file), "-"]
     try:
         proc = subprocess.run(cmd, input=full_prompt, capture_output=True, text=True, timeout=900,
                               cwd=str(workdir), encoding="utf-8", errors="replace",
@@ -397,7 +401,8 @@ def codex_generate_image(prompt_text: str, ref_files=(), timeout: int = 900, hom
     workdir = Path(tempfile.mkdtemp(prefix="codex_img_"))
 
     def attempt(refs):
-        cmd = [exe, "exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
+        cmd = [exe, "exec", "--disable", "plugins", "--json", "--skip-git-repo-check",
+               "--sandbox", "workspace-write",
                "--output-last-message", str(workdir / "last_message.txt")]
         for rf in refs:
             cmd += ["-i", str(rf)]

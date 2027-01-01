@@ -286,7 +286,7 @@ def daily_panel(ws, snapshot, groups, eligible, schedule):
     with right.container(border=True, key="ap_reels"):
         ui.settings_card("Giờ đăng mỗi ngày", "Giờ Việt Nam · UTC+7" + ("" if enabled else " · Đang tắt"))
         saved = rule.get("hours", [])
-        suggestions = sorted(set(saved + [f"{h:02}:00" for h in range(6, 24)]))
+        suggestions = sorted(set(saved + [f"{h:02}:00" for h in range(24)]))
         values = st.multiselect("Khung giờ", suggestions, default=saved, accept_new_options=True,
                                 placeholder="Chọn giờ hoặc nhập HH:MM", key="times_" + scope)
         try:

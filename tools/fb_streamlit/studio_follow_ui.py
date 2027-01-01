@@ -55,6 +55,8 @@ def confirm(lock, old, plan, names):
 
 
 def schedule(s, lock):
+    st.caption("Telegram · Lượt quét đầu tiên từ 21:00 mỗi ngày gửi lượt xem theo Page, "
+               "mức tăng hôm nay và 7 ngày qua. Chủ nhật tổng kết tuần trong cùng tin.")
     if note := st.session_state.pop("follow_notice", None):
         st.success(note)
     with st.container(border=True, key="follow_schedule"):

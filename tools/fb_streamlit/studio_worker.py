@@ -125,7 +125,16 @@ def run(root, db, slug, owner):
     import studio_data as data
 
     if slug == follow.GROUP:
-        follow.run_batch(root, follow.decode(owner))
+        import studio_views as views
+        from datetime import datetime
+
+        plan = follow.decode(owner)
+        started = datetime.now(views.VN)
+        try:
+            follow.run_batch(root, plan)
+        finally:
+            if (root / "pages").is_dir():
+                views.scheduled(root, plan, started)
     elif slug:
         p = data.page(root, slug)
         if str(p["fb_uid"]) != owner:

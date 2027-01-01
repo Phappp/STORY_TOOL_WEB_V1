@@ -133,6 +133,13 @@ def follow(fbpm, autopost, root, slug, dry, expected=None):
                 if p["followup"].get("ep2_commented_at") and not p["followup"].get("full_url"):
                     p["followup"]["status"] = "metrics"
             fbpm.write_json(d / "post.json", p)
+        if not dry:
+            from contextlib import closing
+            import studio_views
+
+            with closing(studio_views.connect()) as db:
+                studio_views.record(db, [dict(post, slug=slug, folder=folder.name)
+                                         for folder, post, _ in entries.values()])
         if r.get("fatal"):
             if not dry:
                 fbpm.handle_error(slug, r["fatal"])

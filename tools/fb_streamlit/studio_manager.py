@@ -910,7 +910,18 @@ def report_details(s, posted):
 
 
 def reports(s):
+    import studio_views
+    from contextlib import closing
+
     ui.page_header("HỆ THỐNG", "Báo cáo", "Số liệu đã lưu theo ngày đăng · Giờ Việt Nam")
+    with st.expander("Lượt xem Reel StoryTool theo Page · Hôm nay và 7 ngày qua"):
+        with closing(studio_views.connect()) as db:
+            rows = studio_views.summary(db, s.posts, s.pages, datetime.now(jobs.VN))
+        if rows:
+            st.dataframe([studio_views.display(row) for row in rows], hide_index=True)
+        st.caption("Tính trên Reel đang theo dõi, độc lập với bộ lọc ngày đăng. "
+                   "Mốc cũ nhất là lần đo gần nhất của Reel cập nhật chậm nhất trên Page. "
+                   "Dấu — nghĩa là chưa đủ dữ liệu để tính.")
     today = datetime.now(jobs.VN).date()
     a, b = st.columns(2)
     first = a.date_input("Từ ngày", today - timedelta(days=29))

@@ -26,6 +26,25 @@ class CodexOutputTest(unittest.TestCase):
             providers.codex_generate_image("test", home=self.root)
         self.assertNotIsInstance(failure.exception, providers.ImageCapabilityError)
 
+    def test_exec_disables_curated_plugin_sync(self):
+        self.run_cli.return_value = subprocess.CompletedProcess([], 0, "OK", "")
+        (self.root / "last_message.txt").write_text("OK", encoding="utf-8")
+
+        providers._codex_chat("test", "", self.root)
+        self.assertIn("--disable", self.run_cli.call_args.args[0])
+        self.assertIn("plugins", self.run_cli.call_args.args[0])
+
+        self.run_cli.reset_mock()
+        image = self.root / "generated_images" / "thread" / "image.png"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"image")
+        self.run_cli.return_value = subprocess.CompletedProcess(
+            [], 0, '{"type":"thread.started","thread_id":"thread"}', ""
+        )
+        providers.codex_generate_image("test", home=self.root)
+        self.assertIn("--disable", self.run_cli.call_args.args[0])
+        self.assertIn("plugins", self.run_cli.call_args.args[0])
+
     def test_empty_output_is_an_error_even_on_success(self):
         self.run_cli.return_value = subprocess.CompletedProcess([], 0, "", "")
         with self.assertRaisesRegex(providers.ProviderError, "trống"):
