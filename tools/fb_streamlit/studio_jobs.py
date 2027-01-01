@@ -26,6 +26,7 @@ STATES = {
     "blocked": "Bị chặn",
     "review": "Cần đối soát",
     "sent": "Đã xác minh",
+    "failed": "Lỗi",
     "cancelled": "Đã hủy",
 }
 

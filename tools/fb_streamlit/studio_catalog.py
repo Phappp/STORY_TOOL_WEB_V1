@@ -261,14 +261,15 @@ def daily_panel(ws, snapshot, groups, eligible, schedule):
         batch = daily.batch_progress(schedule, last["job"])
         if batch:
             counts = Counter(j["state"] for j in batch)
-            summary = " · ".join(f"{jobs.STATES[k]} {v}" for k, v in counts.items() if k != "sent")
+            summary = " · ".join(f"{jobs.STATES.get(k, k)} {v}" for k, v in counts.items() if k != "sent")
             title = f'Lượt {when(last):%d/%m %H:%M} · Đã đăng {counts["sent"]}/{len(batch)}'
             with st.expander(title + (" · " + summary if summary else "")):
                 if last.get("note"):
                     st.caption(last["note"])
                 for job in batch:
                     label = "Đăng bù" if job.get("retry_of") else "Dự kiến"
-                    st.text(f'{label} {when(job):%H:%M} · {job["name"]} · {job["sid"]} · {jobs.STATES[job["state"]]}')
+                    state = job.get("state", "unknown")
+                    st.text(f'{label} {when(job):%H:%M} · {job["name"]} · {job["sid"]} · {jobs.STATES.get(state, state)}')
                     if job.get("note"):
                         st.caption(job["note"])
         else:
