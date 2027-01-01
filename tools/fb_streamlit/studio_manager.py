@@ -420,6 +420,10 @@ def pages(s):
     doc = country.registry()
     cfg = country.get(stories.current(), doc)
     ui.page_header("FACEBOOK", "Fanpage", "Chọn Trang đích cho story trong workspace")
+    if cfg:
+        from brand_ui import render
+        with st.expander("Tên và avatar · " + country.label(cfg), icon=":material/portrait:"):
+            render(stories.current(), s, cfg, action_lock())
     scan_result(s)
     with st.expander("Quét Fanpage trên ixBrowser"):
         ix_scan(s)
@@ -806,6 +810,105 @@ def repost(s):
                 st.rerun()
 
 
+def report_time(value):
+    """Format persisted StoryTool timestamps in the workspace timezone."""
+    if not value:
+        return "Chưa có"
+    text = str(value).strip()
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=jobs.VN)
+        return stamp.astimezone(jobs.VN).strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return text[:16]
+
+
+def followup_label(followup):
+    if followup.get("link_replied_at"):
+        return "Đã trả lời link"
+    if followup.get("link_commented_at"):
+        return "Đã gắn link"
+    if followup.get("ep2_commented_at"):
+        return "Đã bình luận tập 2"
+    return {
+        "waiting": "Đang theo dõi",
+        "metrics": "Đủ ngưỡng",
+        "expired": "Hết hạn",
+    }.get(followup.get("status"), "Chưa theo dõi")
+
+
+def report_details(s, posted):
+    """Page-level report with per-Reel follow-up timestamps and details."""
+    by_page = {}
+    for post in posted:
+        by_page.setdefault(post["slug"], []).append(post)
+    if not by_page:
+        return
+
+    st.divider()
+    st.subheader("Chi tiết theo Fanpage")
+    st.caption("Chọn một Fanpage để xem từng Reel, số liệu và lần theo dõi gần nhất.")
+    slugs = sorted(by_page, key=lambda slug: s.pages.get(slug, {}).get("name", slug).lower())
+    selected = st.selectbox(
+        "Fanpage",
+        slugs,
+        format_func=lambda slug: s.pages.get(slug, {}).get("name") or slug,
+        key="report_page_detail",
+    )
+    page_posts = sorted(by_page[selected], key=data.post_time, reverse=True)
+    page = s.pages.get(selected, {})
+    followups = [p.get("followup") or {} for p in page_posts]
+    latest_check = max((f.get("last_check") or "" for f in followups), default="")
+    metric(
+        [
+            ("Reel", len(page_posts), "trong kỳ"),
+            ("Lượt xem", f"{sum(map(views, page_posts)):,}", "đã ghi nhận"),
+            ("Bình luận", f"{sum(number(f.get('comments')) for f in followups):,}", "đã ghi nhận"),
+            ("Theo dõi gần nhất", report_time(latest_check), "Giờ Việt Nam"),
+        ]
+    )
+    table = []
+    for post, followup in zip(page_posts, followups):
+        table.append(
+            {
+                "Story": post.get("story_id") or post.get("folder", "—"),
+                "Nội dung": (post.get("text") or "").replace("\n", " ")[:90],
+                "Đăng lúc": report_time(post.get("posted_at") or data.post_time(post)),
+                "Theo dõi gần nhất": report_time(followup.get("last_check")),
+                "Lượt xem": views(post),
+                "Bình luận": number(followup.get("comments")),
+                "Follow-up": followup_label(followup),
+            }
+        )
+    st.dataframe(table, hide_index=True, use_container_width=True)
+
+    st.markdown("#### Chi tiết từng bài")
+    for post, followup in zip(page_posts, followups):
+        story = post.get("story_id") or post.get("folder", "Story")
+        title = (post.get("text") or "Chưa có caption").replace("\n", " ").strip()
+        with st.expander(f"{story} · {title[:72]}"):
+            left, right = st.columns(2)
+            left.markdown(f"**Đăng lúc**  \n{report_time(post.get('posted_at') or data.post_time(post))}")
+            right.markdown(f"**Theo dõi gần nhất**  \n{report_time(followup.get('last_check'))}")
+            left.markdown(f"**Lượt xem**  \n{views(post):,}")
+            right.markdown(f"**Bình luận**  \n{number(followup.get('comments')):,}")
+            st.caption(f"Trạng thái Follow-up · {followup_label(followup)}")
+            st.markdown("**Caption**")
+            st.write(post.get("text") or "Chưa có caption.")
+            events = [
+                ("Bình luận tập 2", followup.get("ep2_commented_at")),
+                ("Gắn link", followup.get("link_commented_at")),
+                ("Trả lời link", followup.get("link_replied_at")),
+            ]
+            events = [(label, report_time(stamp)) for label, stamp in events if stamp]
+            if events:
+                st.markdown("**Lịch sử Follow-up**")
+                rows([(label, stamp, "Đã ghi nhận", "green") for label, stamp in events])
+            if post.get("url"):
+                st.link_button("Mở bài trên Facebook", post["url"], icon=":material/open_in_new:")
+
+
 def reports(s):
     ui.page_header("HỆ THỐNG", "Báo cáo", "Số liệu đã lưu theo ngày đăng · Giờ Việt Nam")
     today = datetime.now(jobs.VN).date()
@@ -840,6 +943,12 @@ def reports(s):
                     "Bài": len(batch),
                     "Lượt xem": sum(map(views, batch)),
                     "Bình luận": sum(number((p.get("followup") or {}).get("comments")) for p in batch),
+                    "Theo dõi gần nhất": report_time(
+                        max(
+                            ((p.get("followup") or {}).get("last_check") or "" for p in batch),
+                            default="",
+                        )
+                    ),
                 }
             )
     if summary:
@@ -852,6 +961,7 @@ def reports(s):
         )
     else:
         st.caption("Không có bài đã đăng trong kỳ này.")
+    report_details(s, posted)
     action(
         "Báo cáo gốc đến hiện tại",
         ["report", "--since", str(first) + " 00:00:00"],

@@ -148,6 +148,7 @@ class Blocked(ValueError):
 def run(root, args, *, timeout=1800, gate=False, payload=None):
     script = Path(__file__).with_name("studio_gate.py") if gate else root / "tools/fbpm.py"
     if not gate and args[0] in (
+        "brand",
         "remove-account",
         "remove-fanpage",
         "remove-fanpages",

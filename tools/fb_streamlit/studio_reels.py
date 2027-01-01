@@ -67,6 +67,7 @@ def story_tag(item):
 @st.dialog("Chi tiết Reel", width="large")
 def detail(ws, item, may_schedule=False):
     sid = item["sid"]
+    delete_key = "reel_delete_confirm_" + sid
     left, right = st.columns([1, 1.25], gap="medium")
     try:
         folder = stories.story_dir(ws, sid)
@@ -107,6 +108,25 @@ def detail(ws, item, may_schedule=False):
                 st.link_button("Mở Fanpage", item["page_url"], help="Chưa có đường dẫn trực tiếp đến Reel.")
         if may_schedule and st.button("Lập lịch", type="primary", key="detail_plan"):
             schedule(sid)
+        if may_schedule:
+            if st.button("Xóa story", key="detail_delete", icon=":material/delete:"):
+                st.session_state[delete_key] = True
+                st.rerun()
+            if st.session_state.get(delete_key):
+                st.warning("Story sẽ được chuyển vào .trash và có thể khôi phục lại.")
+                confirm, cancel = st.columns(2, gap="small")
+                if confirm.button("Xóa và chuyển vào .trash", type="primary", key="detail_delete_confirm"):
+                    try:
+                        stories.archive_story(ws, sid)
+                    except (OSError, ValueError) as exc:
+                        st.error(f"Không thể xóa {sid}: {exc}")
+                    else:
+                        st.session_state.pop(delete_key, None)
+                        st.success(f"Đã chuyển {sid} vào .trash.")
+                        st.rerun()
+                if cancel.button("Hủy", key="detail_delete_cancel"):
+                    st.session_state.pop(delete_key, None)
+                    st.rerun()
 
 
 def gallery(ws, items, cfg):

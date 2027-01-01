@@ -272,6 +272,10 @@ def main():
     import fbpm
 
     cmd, *args = sys.argv[1:]
+    if cmd == "brand":
+        import page_brand
+        payload = json.load(sys.stdin)
+        return page_brand.execute(fbpm, payload["ws"], *args, payload)
     if cmd in ("remove-account", "remove-fanpage"):
         remove_selection(fbpm, root, cmd, args[0], json.load(sys.stdin))
         return
