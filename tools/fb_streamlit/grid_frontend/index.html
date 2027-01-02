@@ -3274,7 +3274,7 @@ function ioImportCard() {
       "JSON: đúng dạng lưới Export — caption lấy thẳng từ “text”, ảnh từ “media[].photo_image.uri”, nên B0 chỉ tải ảnh chứ không đọc lại bài.",
       "Ô dán chữ đi ĐÚNG đường của file (cùng xem trước, cùng bấm Tạo, cùng trần dung lượng) — mở đầu bằng [ hay { thì đọc là JSON, còn lại là một dòng một link.",
       "Chọn file và dán chữ là hai nguồn của cùng một lần tạo: nguồn nào bấm Xem trước SAU thì nguồn đó sẽ được tạo.",
-      "Trần " + ioCap() + " MB và " + Number(ioModel().max_rows || 200) + " bài một lần; dòng vượt trần hiện ở ô Xem trước.",
+      "Trần " + ioCap() + " MB và " + Number(ioModel().max_rows || 1000) + " bài một lần; dòng vượt trần hiện ở ô Xem trước.",
       "Chống trùng P23a: dòng trùng link/caption/ảnh bị GẮN CỜ 🔎 chứ KHÔNG tự bỏ — anh bấm nút nào mới quyết tạo hay bỏ.",
       "Caption không cần giống HẸT mới bị cờ: giống hệt → 🔎 'caption giống hệt'; chỉ khác vài chữ "
         + "(≥90%) → 🔎 'caption 93%' — con số đó là tỷ lệ chữ thật, bài cũ nào bị đụng thì xem ▾ chi tiết. "

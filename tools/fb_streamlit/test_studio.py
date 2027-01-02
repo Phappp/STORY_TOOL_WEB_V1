@@ -8,6 +8,7 @@ from unittest.mock import patch
 import studio_data as data
 import studio_cta as cta
 import studio_daily as daily
+import studio_cleanup as cleanup
 import studio_jobs as jobs
 import stories
 import workspace_country as country
@@ -151,6 +152,116 @@ class StudioTest(unittest.TestCase):
     def test_missing(self):
         self.assertFalse(data.snapshot(self.ws).pages)
         self.assertTrue(data.snapshot(self.ws).warnings)
+
+    def cleanup_fixture(self):
+        now = datetime.now(jobs.VN).replace(microsecond=0)
+        self.write(self.root / "config/settings.json",
+                   {"repost_threshold": {"views": 20000, "comments": 10, "mode": "any"}})
+        rules = patch.object(jobs, "repost_rules")
+        fake = rules.start().return_value
+        self.addCleanup(rules.stop)
+        fake.parse_time.side_effect = lambda v: datetime.fromisoformat(v) if v else None
+        fake.metrics.side_effect = lambda p: (p["followup"].get("views"),
+                                             fake.parse_time(p["followup"].get("last_check")), "views")
+        fake.page_settings.return_value = ("WAREHOUSE", {"min_views": 10000, "metrics_max_age_minutes": 60})
+        post = dict(self.job, story_id="story_001", type="reel", status="posted", verified=True,
+                    text="caption", posted_at=(now - cleanup.AGE).isoformat(),
+                    followup=dict(last_check=now.isoformat(), views=12000, comments=2))
+        file = self.page / "posts" / ("studio-" + self.job["id"]) / "post.json"
+        self.write(file, post)
+        return now, file, post
+
+    def test_cleanup_time_threshold_and_freshness(self):
+        now, file, p = self.cleanup_fixture()
+        def reason(at=now):
+            self.write(file, p)
+            return cleanup.preview(self.db, self.root, self.ws, at)[1][0]["reason"]
+        self.assertTrue(reason(now - timedelta(seconds=1)))
+        self.assertFalse(reason())
+        self.assertTrue(reason(now + timedelta(minutes=61)))
+        for change in (dict(views=None), dict(comments=None), dict(comments=10), dict(views=20000),
+                       dict(last_check=None), dict(last_check=(now - timedelta(seconds=1)).isoformat())):
+            with self.subTest(change=change), patch.dict(p["followup"], change):
+                self.assertTrue(reason())
+        self.write(self.root / "config/settings.json",
+                   {"repost_threshold": {"views": 20000, "comments": 10, "mode": "all"}})
+        p["followup"]["comments"] = 10
+        self.assertFalse(reason())
+        p["followup"]["views"] = 20000
+        self.assertTrue(reason())
+        self.assertTrue(self.video.exists())
+
+    def test_cleanup_prior_peak_and_other_posts(self):
+        import studio_views
+        from contextlib import closing
+        now, file, post = self.cleanup_fixture()
+        other = file.parents[1] / "second/post.json"
+        def held():
+            return cleanup.preview(self.db, self.root, self.ws, now)[1][0]["reason"]
+        self.write(other, dict(post, verified=False))
+        self.assertTrue(held())
+        self.write(other, dict(post, posted_at=now.isoformat()))
+        self.assertTrue(held())
+        self.write(other, dict(post, workspace=str(self.base / "elsewhere")))
+        self.assertFalse(held())
+        with closing(studio_views.connect()) as db:
+            with db:
+                db.execute("INSERT INTO samples VALUES(?,?,?,?,?)",
+                           ("travel", file.parent.name, studio_views.stamp(now), 30000, 0))
+        self.assertTrue(held())
+
+    def test_cleanup_rechecks_before_deleting(self):
+        now, file, post = self.cleanup_fixture()
+        args = self.db, self.root, self.ws
+        cleanup.configure(*args, True)
+        rule = cleanup.current(*args)
+        item = cleanup.preview(*args, now)[1][0]
+        self.assertFalse(item["reason"])
+        self.write(file, dict(post, verified=False))
+        self.assertFalse(cleanup._remove(*args, rule, item))
+        self.write(file, post)
+        self.video.write_bytes(b"edit")
+        self.assertFalse(cleanup._remove(*args, rule, item))
+        self.video.write_bytes(b"test")
+        jobs.save(self.db, self.job)
+        self.assertFalse(cleanup._remove(*args, rule, item))
+        jobs.cancel(self.db, self.job["id"])
+        cleanup.configure(*args, False)
+        self.assertFalse(cleanup._remove(*args, rule, item))
+        self.assertTrue(self.video.exists())
+
+    def test_cleanup_scheduler_opt_in_permanent_and_id_not_reused(self):
+        now, file, post = self.cleanup_fixture()
+        args = self.db, self.root, self.ws
+        cleanup.preview(*args)
+        jobs.tick(self.db, self.root)
+        self.assertTrue(self.video.exists())
+        cleanup.configure(*args, True)
+        jobs.tick(self.db, self.root)
+        self.assertTrue(self.video.exists())
+        due = cleanup.current(*args)["due"]
+        with patch("studio_cleanup.time.time", return_value=due):
+            jobs.tick(self.db, self.root)
+        self.assertFalse(self.video.parent.exists())
+        self.assertFalse((self.ws / ".trash").exists())
+        self.assertTrue(file.exists())
+        self.assertIn("Đã xóa 1", cleanup.current(*args)["result"])
+        self.assertEqual(stories.create_story(self.ws)["id"], "story_002")
+
+    def test_cleanup_protects_unknown_files_and_unresolved_schedules(self):
+        now, file, post = self.cleanup_fixture()
+        def held():
+            return cleanup.preview(self.db, self.root, self.ws, now)[1][0]["reason"]
+        note = self.video.parent / "my-notes.txt"
+        note.write_text("keep")
+        self.assertTrue(held())
+        note.unlink()
+        jobs._insert(self.db, self.job, "missed")
+        self.assertTrue(held())
+        jobs._insert(self.db, dict(self.job, id="retry", at=self.job["at"] + 600), "sent")
+        self.assertFalse(held())
+        jobs._insert(self.db, dict(self.job, id="unknown"), "review")
+        self.assertTrue(held())
 
     def test_scan_summary_only_counts_scanned_accounts(self):
         before = data.snapshot(self.root, posts=False)

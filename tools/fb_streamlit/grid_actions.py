@@ -31,7 +31,7 @@ import stories
 
 MAX_BATCH = 5
 MAX_QUEUE_BATCH = 200  # kéo-thả xếp/bỏ hàng đợi: một lượt chạm tối đa bấy nhiêu story.json — tránh kéo cả nghìn bài một cú
-MAX_IMPORT = 200  # một lần import tạo tối đa bấy nhiêu bài — file dài thì chia nhiều lần, tránh tạo nhầm cả nghìn folder
+MAX_IMPORT = 1000  # một lần import tạo tối đa bấy nhiêu bài — vẫn giữ giới hạn để tránh tạo nhầm quá nhiều folder
 EXPORT_MAX = 500  # một lần export đọc tối đa bấy nhiêu folder — export là việc của người đã lọc, không phải quét cả ổ
 IMPORT_MAX_BYTES = 8 * 1024 * 1024  # trần file import: modal gửi file base64 qua event, không để message phình vô hạn
 EXPORT_MAX_BYTES = 8 * 1024 * 1024  # trần chiều ngược lại: nội dung export (JSON/CSV) cũng đi qua một delta của Streamlit
@@ -1705,7 +1705,7 @@ def io_preview(name, data, done: str = "", ctx: Ctx | None = None, full: bool = 
 def io_detail(ctx: Ctx, name, data, index: int) -> dict:
     """Toàn bộ MỘT dòng sắp thêm (XIN RIÊNG khi anh bấm thẻ đó) — không gửi cả file vào DOM.
 
-    Lý do có hàm này: một bài có thể mang caption vài KB và chục ảnh; nhét hết cho 200 dòng vào
+    Lý do có hàm này: một bài có thể mang caption vài KB và chục ảnh; nhét hết cho 1.000 dòng vào
     ô Xem trước là treo tab (đo P22d: 4 MB base64 là trình duyệt ngừng phản hồi). Nên mặc định
     chỉ hiện bản gọn, ai muốn đọc hết thì xin đúng dòng đó — `import_dupes` chạy lại để lấy cờ +
     bài va chạm của chính dòng, vì nó rẻ (chỉ đọc folder) và giữ ĐÚNG một nguồn sự thật trùng.

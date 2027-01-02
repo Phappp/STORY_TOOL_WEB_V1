@@ -186,8 +186,17 @@ def story_dir(root: Path, sid: str) -> Path:
     return folder
 
 
+def _last_purged(root: Path) -> int:
+    # Sent jobs and reports still refer to the original IDs after permanent cleanup.
+    marker = Path(root) / ".fbtool-last-purged"
+    try:
+        return int(marker.read_text(encoding="ascii"))
+    except FileNotFoundError:
+        return 0
+
+
 def next_story_id(root: Path) -> str:
-    highest = 0
+    highest = _last_purged(root)
     for entry in os.scandir(root):
         if entry.is_dir() and not entry.is_symlink() and STORY_ID_RE.fullmatch(entry.name):
             highest = max(highest, int(entry.name.split("_", 1)[1]))
@@ -641,6 +650,22 @@ def ref_manifest(root: Path, sid: str) -> list[dict]:
 
 def image_of(root: Path, sid: str) -> Path | None:
     return _image_file(story_dir(root, sid))
+
+
+@serialized
+def purge_story(root: Path, sid: str) -> None:
+    """Permanent workspace cleanup only. Manual deletion still uses archive_story."""
+    root = Path(root).resolve(strict=True)
+    folder = story_dir(root, sid)
+    if folder != root / sid or folder.parent != root:
+        raise WorkspaceError("Đường dẫn story đã thay đổi.")
+    number = int(sid.split("_")[1])
+    if number > _last_purged(root):
+        marker = root / ".fbtool-last-purged"
+        if marker.is_symlink() or marker.with_suffix(".tmp").is_symlink():
+            raise WorkspaceError("Tệp đánh dấu không hợp lệ.")
+        _write_text(marker, str(number))
+    shutil.rmtree(folder)
 
 
 def archive_story(root: Path, sid: str) -> Path:

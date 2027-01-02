@@ -776,8 +776,10 @@ def repost(s):
         )
         eligible = []
         listing = []
+        available = set(stories.list_story_ids(ws)) if ws else set()
         for p in ranked:
-            reason = jobs.repost_reason(s, p)
+            reason = (jobs.repost_reason(s, p) if p.get("story_id") in available
+                      else "Gói không còn trên máy")
             if not reason:
                 eligible.append(p)
             listing.append(
@@ -1032,9 +1034,97 @@ def sync(s):
         )
 
 
+def cleanup_panel(root, ws):
+    import studio_cleanup as cleanup
+
+    if not ws or not local_server():
+        return
+    path = calendar_path()
+    rule = cleanup.current(path, root, ws)
+    cfg = country.get(ws)
+    with st.container(border=True):
+        title, refresh = st.columns([3, 1], vertical_alignment="center")
+        title.markdown("### Giải phóng dung lượng")
+        refresh.button("Quét lại", icon=":material/refresh:", key="cleanup_refresh")
+        st.caption(f"{cfg.get('name') or ws.name} · Chỉ xóa gói trên máy. Giữ bài Facebook, blog và lịch sử đăng.")
+        if rule:
+            status, stop = st.columns([3, 1], vertical_alignment="center")
+            due = datetime.fromtimestamp(rule["due"], jobs.VN).strftime("%d/%m %H:%M")
+            status.markdown(f"**Đang bật** · Kiểm tra tiếp lúc {due}")
+            if stop.button("Tắt tự động", key="cleanup_stop"):
+                cleanup.configure(path, root, ws, False)
+                st.rerun()
+            if rule["result"]:
+                st.caption(rule["result"])
+        try:
+            threshold, items = cleanup.preview(path, root, ws)
+        except (ValueError, OSError) as exc:
+            st.warning(str(exc))
+            return
+        mode_label = "Một trong hai" if threshold["mode"] == "any" else "Cả hai"
+        views_value = f'{threshold["views"]:,}' if threshold["views"] else "Tắt"
+        comments_value = f'{threshold["comments"]:,}' if threshold["comments"] else "Tắt"
+        st.markdown("**Ngưỡng đăng lại hiện tại**")
+        threshold_cards = st.columns(3)
+        threshold_cards[0].metric("Lượt xem", views_value, "ngưỡng chung")
+        threshold_cards[1].metric("Bình luận", comments_value, "ngưỡng chung")
+        threshold_cards[2].metric("Điều kiện", mode_label, "để giữ bài")
+        minimums = sorted({(item["pages"][slug], value)
+                           for item in items for slug, value in item["minimum"].items()})
+        if minimums:
+            minimum_text = " · ".join(f"{name}: {value:,} lượt xem" for name, value in minimums)
+            st.caption("Mức xem tối thiểu theo Fanpage · " + minimum_text)
+        terms = [f"{threshold[k]:,} {label}" for k, label in (("views", "lượt xem"), ("comments", "bình luận"))
+                 if threshold[k]]
+        target = (" và " if threshold["mode"] == "all" else " hoặc ").join(terms)
+        st.write("Sau 72 giờ từ khi đăng Reel, chỉ dọn gói đã xác minh có số liệu Follow-up mới dưới ngưỡng đăng lại.")
+        st.caption("Giữ bài đạt mức xem tối thiểu của Page" + (f" và ngưỡng chung ({target})." if target else ".")
+                   + " Giữ cả gói nếu một bài từng đạt ngưỡng, thiếu số liệu hoặc còn lịch.")
+        ready = [i for i in items if not i["reason"]]
+        kept = [i for i in items if i["reason"]]
+        size = sum(i["size"] for i in ready) / 1048576
+        st.markdown(f"**Dự kiến xóa · {len(ready)} gói · {size:,.1f} MB**")
+
+        def listing(group):
+            rows = []
+            for item in group:
+                for post in item["posts"]:
+                    f = post.get("followup") or {}
+                    row = {"Story": item["sid"], "Fanpage": item["pages"][post["slug"]]}
+                    if item["reason"]:
+                        row["Giữ lại"] = item["reason"]
+                        stamp = jobs.repost_rules(root).parse_time(post.get("posted_at"))
+                        if stamp:
+                            row["Đủ 72 giờ"] = (stamp + cleanup.AGE).astimezone(jobs.VN).strftime("%d/%m %H:%M")
+                    else:
+                        row["MB/gói"] = round(item["size"] / 1048576, 2)
+                    row.update({"Lượt xem": f.get("views"), "Bình luận": f.get("comments"),
+                                "Đăng": report_time(post.get("posted_at")),
+                                "Follow-up": report_time(f.get("last_check")),
+                                "Mức xem tối thiểu": item["minimum"].get(post["slug"])})
+                    rows.append(row)
+            st.dataframe(rows, hide_index=True, width="stretch")
+
+        if ready:
+            listing(ready)
+        else:
+            st.caption("Chưa có gói nào đủ điều kiện xóa.")
+        if kept:
+            with st.expander(f"Đang giữ lại · {len(kept)} gói"):
+                listing(kept)
+        st.caption("Kiểm tra mỗi 15 phút khi Studio hoặc tác vụ lịch chạy. Xóa vĩnh viễn, không sao lưu, không qua thùng rác.")
+        if not rule:
+            accepted = st.checkbox("Tôi đồng ý xóa tự động các gói đủ điều kiện trong workspace này",
+                                   key="cleanup_accept_" + cfg["workspace_id"])
+            if st.button("Bật dọn tự động", disabled=not accepted, icon=":material/auto_delete:"):
+                cleanup.configure(path, root, ws, True)
+                st.rerun()
+
+
 def admin(s):
-    ui.page_header("HỆ THỐNG", "Bảo trì", "Chẩn đoán và sao lưu trên máy")
+    ui.page_header("HỆ THỐNG", "Bảo trì", "Dung lượng và chẩn đoán trên máy")
     root = data.manager()
+    cleanup_panel(root, stories.current())
     rows(
         [
             (

@@ -131,6 +131,15 @@ def repost_rules(root):
     return module
 
 
+def repost_threshold(settings):
+    return settings.get("repost_threshold") or {"views": 20000, "comments": 10, "mode": "any"}
+
+
+def meets_threshold(threshold, stats):
+    checks = [(stats.get(k) or 0) >= threshold[k] for k in ("views", "comments") if threshold.get(k)]
+    return not checks or (all if threshold.get("mode") == "all" else any)(checks)
+
+
 def repost_reason(s, p, root=None):
     rules = repost_rules(root or data.manager())
     page = s.pages[p["slug"]]
@@ -152,10 +161,7 @@ def repost_reason(s, p, root=None):
     )
     if not result["eligible"]:
         return result["message"]
-    threshold = s.settings.get("repost_threshold") or {"views": 20000, "comments": 10, "mode": "any"}
-    stats = p.get("followup") or {}
-    checks = [(stats.get(k) or 0) >= threshold[k] for k in ("views", "comments") if threshold.get(k)]
-    if checks and not (all if threshold.get("mode") == "all" else any)(checks):
+    if not meets_threshold(repost_threshold(s.settings), p.get("followup") or {}):
         return "Chưa đạt ngưỡng chung"
     return ""
 
@@ -368,6 +374,8 @@ def tick(path, root):
         from studio_daily import claim_due
         job = claim_due(path, root, time.time())
         if not job:
+            from studio_cleanup import tick as cleanup_tick
+            cleanup_tick(path, root)
             return
     state = "blocked"
     try:
