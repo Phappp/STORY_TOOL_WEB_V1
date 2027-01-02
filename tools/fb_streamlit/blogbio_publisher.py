@@ -5,6 +5,7 @@ import re
 import time
 import unicodedata
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from uuid import uuid4
 
@@ -23,6 +24,38 @@ COVER_NOT_SENT = "Không tải được ảnh bìa. Chưa gửi bài lên BlogBi
 SERIES_SITE = "https://seriesnewdaily.danhngon.pro"
 MAX_TITLE_CHARS = 1_000
 MAX_HTML_CHARS = 250_000
+
+
+def _suffix(value):
+    value = value.strip().lower().removeprefix("-")
+    if value and not re.fullmatch(r"[a-z0-9]{1,24}", value):
+        raise ValueError("Dùng tối đa 24 chữ cái a–z hoặc chữ số.")
+    return value
+
+
+def blog_suffix(root):
+    path = Path(root) / "blog_suffix.txt"
+    if path.is_symlink():
+        raise ValueError("Không đọc hậu tố qua liên kết tệp.")
+    return _suffix(path.read_text(encoding="utf-8-sig")) if path.exists() else ""
+
+
+@stories.serialized
+def save_suffix(root, value):
+    path = Path(root) / "blog_suffix.txt"
+    if path.is_symlink() or path.with_suffix(".txt.tmp").is_symlink():
+        raise ValueError("Không ghi hậu tố qua liên kết tệp.")
+    stories._write_text(path, _suffix(value))
+
+
+def article_slug(title, attempt, suffix):
+    normalized = unicodedata.normalize("NFKD", title.lower().replace("đ", "d")).encode("ascii", "ignore").decode()
+    base = re.sub("[^a-z0-9]+", "-", normalized).strip("-")
+    tail = "-" + suffix if suffix else ""
+    if tail:
+        base = base.removesuffix(tail)
+    base = base[:100 - len(tail)].rstrip("-") or "story"
+    return base + "-" + attempt[:12] + tail
 
 
 class SiteError(wp.PublishError):
@@ -200,7 +233,7 @@ class _PostHead(HTMLParser):
 
 def verify_published(site, slug, title):
     """Read only the unique permalink we submitted. Never forward the API token."""
-    if sites.origin(site) != site or not re.fullmatch(r"[a-z0-9-]+-[a-f0-9]{12}", slug):
+    if sites.origin(site) != site or not re.fullmatch(r"[a-z0-9-]+-[a-f0-9]{12}(?:-[a-z0-9]{1,24})?", slug):
         raise ValueError
     path = "/blog/" + slug
     url = site + path
@@ -262,11 +295,7 @@ def publish(root, sid, site, site_id, kind, on_stage, image_source, ticket=None)
     title, content, image = _materials(root, sid, image_source)
     cover = _image(image)
     attempt = uuid4().hex
-    normalized = (
-        unicodedata.normalize("NFKD", title.lower().replace("đ", "d")).encode("ascii", "ignore").decode()
-    )
-    slug = re.sub("[^a-z0-9]+", "-", normalized).strip("-")[:100].strip("-") or "story"
-    slug += "-" + attempt[:12]
+    slug = article_slug(title, attempt, blog_suffix(root))
     record = {
         "method": "blogbio",
         "site": site,

@@ -1384,6 +1384,23 @@ def page_config(c):
 def page_website():
     import news_sites as ns
     if studio_ui.local_server():
+        import blogbio_publisher as publisher
+        ws = stories.current()
+        if ws:
+            try:
+                current = publisher.blog_suffix(ws)
+            except (OSError, ValueError) as exc:
+                st.error(str(exc))
+                current = ""
+            with st.form(f"blog_suffix_{ws}"):
+                suffix = st.text_input("Hậu tố link BlogBio · " + Path(ws).name, current, placeholder="p999")
+                st.caption("Áp dụng cho bài B5 mới của workspace này. Ví dụ …/ten-bai-123456789abc-p999. Để trống để tắt.")
+                if st.form_submit_button("Lưu hậu tố"):
+                    try:
+                        publisher.save_suffix(ws, suffix)
+                        st.success("Đã lưu hậu tố cho bài mới.")
+                    except (OSError, ValueError) as exc:
+                        st.error(str(exc))
         _blogbio_settings()
     sites = ns.load()
     adding = ui.catalog_header("Chromium", "Đăng qua trình duyệt", "Thêm site", "site")

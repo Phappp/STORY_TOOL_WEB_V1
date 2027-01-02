@@ -19,6 +19,20 @@ import web_publisher as wp
 
 
 class BlogBioTest(unittest.TestCase):
+    def test_workspace_suffix(self):
+        self.assertEqual(bb.blog_suffix(self.root), "")
+        bb.save_suffix(self.root, "-P999")
+        suffix = bb.blog_suffix(self.root)
+        for title in ("A" * 200, "Tin -p999"):
+            slug = bb.article_slug(title, "abcdef0123456789", suffix)
+            self.assertTrue(slug.endswith("-abcdef012345-p999"))
+            self.assertEqual(slug.count("-p999"), 1)
+            self.assertLessEqual(len(slug), 113)
+        with self.assertRaises(ValueError):
+            bb.save_suffix(self.root, "../x")
+        bb.save_suffix(self.root, "")
+        self.assertEqual(bb.blog_suffix(self.root), "")
+
     site = "https://demo.blogbio.app"
     custom = "https://example.danhngon.pro"
     special = "https://dailyneweveryday.danhngon.pro"
